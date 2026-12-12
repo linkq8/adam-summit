@@ -7,9 +7,21 @@ const Art = preload("res://scripts/game_art.gd")
 const ITEMS = Art.OBJECTS
 const Model = preload("res://scripts/race_model.gd")
 const PLATFORM = Art.PLATFORMS
-const BACKGROUND = preload("res://assets/garden-v2.png")
-const WORLD_BG = preload("res://assets/world-backgrounds.png")
-const EXTRA_BG = preload("res://assets/coast-forest-backgrounds.png")
+# Logical atlas records only. A four-way race previously kept 968 hidden
+# Sprite2D nodes alive in addition to drawing the exact same terrain in a batch.
+class Tile:
+	var visible := false
+	var region_rect: Rect2
+	var position: Vector2
+	var scale: Vector2
+	var offset: Vector2
+	func register(width: float, art_id: int) -> void:
+		region_rect = Art.PLATFORM_REGIONS[art_id]
+		scale = Vector2.ONE * width / region_rect.size.x
+		offset = Vector2(-width * 0.5, -float(Art.LANDING_LIPS[art_id]) * scale.y)
+
+const CHIPS := [Color("97ca48"), Color("eafaff"), Color("71d5ff"), Color("eeb55a"), Color("3fcc9d")]
+const DUST := [Color("fff3b0"), Color("ffffff"), Color("cefcff"), Color("ffecb8"), Color("96ffdc")]
 var terrain_batch := Batch.new()
 var terrain_canvas: Node2D
 var geometry := Batch.new(true)
@@ -21,7 +33,6 @@ var ink_canvas: Node2D
 var fx_batch := Batch.new(true)
 var fx_items := Atlas.new()
 var power_texts: Array[Dictionary] = []
-var fx_ink := -1.0
 var fx_seed := -2
 var fx_height := -1.0
 var fx_effect := -1.0
@@ -37,17 +48,23 @@ var sparkles: Array[Dictionary] = []
 var debris: Array[Dictionary] = []
 var marks: Node2D
 var screen_fx: Node2D
-var old_stars := 0
-var rescue_time := 0.0
-var terrain: Array[Sprite2D] = []
-var branches: Array[Sprite2D] = []
-var styles: Dictionary = {}
+var terrain: Array[Tile] = []
+var branches: Array[Tile] = []
 var configured_model: RefCounted
 var configured_base := -1
-var offsets: Array[Vector2] = []
-var branch_offsets: Array[Vector2] = []
-var row_depths := PackedFloat32Array()
-var row_margin := 230.0
+var row_margin := 0.0
+var last_view_height := -1.0
+var last_state := ""
+var last_detail := false
+var moving_in_view := false
+var visible_first := 0
+var visible_end := 0
+var branch_min := -INF
+var branch_max := INF
+var impact_point := Vector2.ZERO
+var impact_at := -100.0
+var impact_spring := false
+var impact_row := -1
 var row_first := 0
 var row_end := 0
 var old_frame := -1
@@ -61,19 +78,6 @@ var ink_shapes: Array[Dictionary] = []
 
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	for i in range(Model.STEPS + 1):
-		var tile := Sprite2D.new()
-		tile.texture = PLATFORM
-		tile.centered = false
-		tile.visibility_layer = 0 # Logical sprite data; rendered together by terrain_canvas.
-		tile.z_index = 0
-		add_child(tile)
-		terrain.append(tile)
-		var branch := Sprite2D.new()
-		branch.centered = false
-		branch.visibility_layer = 0
-		add_child(branch)
-		branches.append(branch)
 	terrain_canvas = Node2D.new()
 	terrain_canvas.draw.connect(draw_terrain)
 	add_child(terrain_canvas)
@@ -83,9 +87,6 @@ func _ready() -> void:
 	add_child(marks)
 	hero = Sprite2D.new()
 	hero.z_index = 2
-	Wardrobe.style(hero, 0, 0)
-	Wardrobe.pose(hero, 0)
-	hero.scale = Vector2.ONE * Wardrobe.scale_for(hero, game.model.actor_height if game != null and game.model != null else 138.0)
 	add_child(hero)
 	ink_canvas = Node2D.new()
 	var ink_material := ShaderMaterial.new()
@@ -103,44 +104,30 @@ func _process(dt: float) -> void:
 	if not is_visible_in_tree() or game == null or game.model == null or index >= game.model.players.size():
 		return
 	var p: Dictionary = game.model.players[index]
-	var terrain_dirty: bool = configured_model != game.model or configured_base != game.model.endless_base
-	if terrain_dirty: configure_terrain()
-	var camera := camera_for(p, game.visual_position(index), game.visual_camera(index))
+	var model = game.model
+	var reconfigure: bool = configured_model != model or configured_base != model.endless_base
+	var invalidate: bool = reconfigure or last_view_height != view_height or last_detail != game.low_detail
+	var still: bool = game.state in ["paused", "countdown"] or (game.state == "finish" and (model.endless or game.low_detail))
+	if not invalidate and still and last_state == game.state:
+		return
+	last_state = game.state
+	last_view_height = view_height
+	last_detail = game.low_detail
+	if reconfigure: configure_terrain()
+	var shown: Vector2 = game.visual_position(index)
+	var camera := camera_for(p, shown, game.visual_camera(index))
 	render_camera = camera
 	terrain_canvas.position.y = -camera
 	marks.position.y = -camera
-	var previous_first := row_first
-	var previous_end := row_end
-	row_first = row_bound(-(camera + view_height + row_margin))
-	row_end = row_bound(-(camera - row_margin))
-	# Visit entering/leaving visible rows, not the complete 120-row chapter.
-	for i in range(mini(previous_first, row_first), maxi(previous_end, row_end)):
-		if i >= game.model.platforms.size():
-			terrain_dirty = terrain_dirty or terrain[i].visible or branches[i].visible
-			terrain[i].visible = false; branches[i].visible = false
-			continue
-		var plat: Dictionary = game.model.platforms[i]
-		var y: float = plat.y - camera
-		var on_screen := y > -90 and y < view_height + 90
-		var visible_tile: bool = on_screen and game.model.platform_exists(index, i)
-		terrain_dirty = terrain_dirty or terrain[i].visible != visible_tile
-		terrain[i].visible = visible_tile
-		if visible_tile:
-			var art_id := Art.platform_id(game.model.world, Art.platform_kind(plat, game.model.remaining_jumps(index, i)))
-			if terrain[i].region_rect != Art.PLATFORM_REGIONS[art_id]:
-				offsets[i] = register_tile(terrain[i], float(plat.w), art_id)
-				terrain_dirty = true
-			var position_tile := Vector2(game.model.platform_x(i), y) + offsets[i]
-			terrain_dirty = terrain_dirty or not is_equal_approx(terrain[i].position.x, position_tile.x)
-			terrain[i].position = position_tile
-		var branch_y: float = float(plat.get("branch_y", plat.y)) - camera
-		var visible_branch: bool = branch_y > -90 and branch_y < view_height + 90 and game.model.branch_exists(index, i)
-		terrain_dirty = terrain_dirty or branches[i].visible != visible_branch
-		branches[i].visible = visible_branch
-		if branches[i].visible: branches[i].position = Vector2(plat.branch_x, branch_y) + branch_offsets[i]
-	var frame := Wardrobe.jump_frame(p.v.y * Model.JUMP / game.model.jump_speed, p.squash)
-	if game.state in ["countdown", "paused"]: frame = 0
-	if game.state == "finish": frame = Wardrobe.VICTORY_FRAME
+	var damage_signature: int = hash(p.platform_hits)
+	var branch_signature: int = hash(p.branch_hits)
+	var damage_changed := marks_signature != damage_signature or branches_signature != branch_signature
+	marks_signature = damage_signature
+	branches_signature = branch_signature
+	var terrain_dirty := update_tiles(camera, invalidate or damage_changed)
+	var frame := Wardrobe.flight_frame(p.v.y, p.squash, p.hold, p.finish)
+	if game.state == "countdown": frame = 0
+	if game.state == "paused" and not reconfigure and old_frame >= 0: frame = old_frame
 	var row: int = game.player_outfits[index] if game.player_count > 1 else game.costume
 	var pack: int = game.player_packs[index] if game.player_count > 1 else game.backpack
 	if row != old_row or pack != old_pack:
@@ -148,69 +135,89 @@ func _process(dt: float) -> void:
 		old_pack = pack
 	if frame != old_frame or row != old_row: Wardrobe.pose(hero, frame)
 	old_frame = frame; old_row = row
-	var shown: Vector2 = game.visual_position(index)
+	# Do not interpolate across the bounce or show a crouched pose hovering
+	# one fixed tick above its ledge at high speed.
+	if frame == 7 and p.hold <= 0 and model.elapsed - impact_at < 0.04:
+		shown = impact_point
 	hero.position = Vector2(shown.x, shown.y - camera)
 	hero.visible = p.invisible <= 0 or p.landing_flash > 0
 	Wardrobe.face(hero, p.face)
-	var squash: float = 0 if game.low_detail else p.squash
-	var size := Wardrobe.scale_for(hero, game.model.actor_height)
-	hero.scale = hero.scale.lerp(Vector2(size * (1 + squash * 0.09), size * (1 - squash * 0.1)), 1.0 if game.low_detail else minf(1, dt * 22))
-	hero.rotation = 0 if game.low_detail else lerpf(hero.rotation, clampf(p.v.x / 310.0, -1, 1) * 0.06, minf(1, dt * 10))
+	var size := Wardrobe.scale_for(hero, model.actor_height)
+	hero.position += Wardrobe.airborne_offset(row, frame, hero.flip_h) * size
+	# The crouch is already painted. Recover immediately into the launch,
+	# with a stable sole pivot and no frame-rate-dependent scale lag.
+	var grounded: bool = frame == 0 or frame >= 7
+	var lean := clampf(p.v.x / Model.SPEED, -1, 1) * 0.078
+	if reconfigure or game.state != "paused":
+		hero.rotation = 0.0 if grounded or game.low_detail else lerpf(hero.rotation, lean, 1.0 - exp(-14.0 * dt))
+		hero.scale = Vector2.ONE * size
 	hero.modulate.a = 0.7 if p.invulnerable > 0 else 1.0
-	if game.state == "racing" and not sparkles.is_empty():
-		for s in sparkles:
-			s.life -= dt
-			s.pos += s.vel * dt
-			s.vel.y += 140 * dt
-		sparkles = sparkles.filter(func(s): return s.life > 0)
-	if game.state == "racing" and not debris.is_empty():
-		for piece in debris:
-			piece.life -= dt
-			piece.pos += piece.vel * dt
-			piece.vel.y += 420 * dt
-		debris = debris.filter(func(piece): return piece.life > 0)
-	effect_time = maxf(0.0, effect_time - dt)
+	if game.state == "racing":
+		if not sparkles.is_empty(): step_particles(sparkles, dt, 140.0)
+		if not debris.is_empty(): step_particles(debris, dt, 420.0)
+		effect_time = maxf(0.0, effect_time - dt)
 	if terrain_dirty: terrain_canvas.queue_redraw()
-	var damage_signature: int = hash(p.platform_hits)
-	var branch_signature: int = hash(p.branch_hits)
-	if terrain_dirty or damage_signature != marks_signature or branch_signature != branches_signature or not debris.is_empty() or had_debris:
+	if terrain_dirty or damage_changed or not debris.is_empty() or had_debris:
 		marks.queue_redraw()
-	marks_signature = damage_signature; branches_signature = branch_signature
 	had_debris = not debris.is_empty()
 	var ink_alpha := minf(1.0, p.ink / 0.24)
 	var seed: int = p.ink_seed if p.ink > 0 else -1
-	if ink_alpha != fx_ink or seed != fx_seed or view_height != fx_height:
+	ink_canvas.modulate.a = ink_alpha
+	if seed != fx_seed or view_height != fx_height or invalidate:
 		ink_canvas.queue_redraw()
-		fx_ink = ink_alpha; fx_seed = seed; fx_height = view_height
+		fx_seed = seed; fx_height = view_height
 	if effect_time > 0 or fx_effect > 0: screen_fx.queue_redraw()
 	fx_effect = effect_time
-	rescue_time = maxf(0, rescue_time - dt)
 	queue_redraw()
+
+func step_particles(particles: Array[Dictionary], dt: float, gravity: float) -> void:
+	for n in range(particles.size() - 1, -1, -1):
+		var piece := particles[n]
+		piece.life -= dt
+		if piece.life <= 0:
+			particles.remove_at(n)
+		else:
+			piece.pos += piece.vel * dt
+			piece.vel.y += gravity * dt
+
+func impact(spring: bool) -> void:
+	var p: Dictionary = game.model.players[index]
+	if p.invisible > 0: return
+	impact_point = p.p
+	impact_row = p.landed
+	# At 200% the second tick may already be rising. Anchor the burst to
+	# the surface actually crossed, not to the airborne end-of-frame pose.
+	var plat: Dictionary = game.model.platforms[impact_row]
+	var main_y: float = plat.y
+	var side_y: float = plat.get("branch_y", main_y)
+	var contact_y: float = p.p.y - minf(0.0, p.v.y) / 60.0 if p.squash < 0.99 else p.p.y
+	impact_point.y = side_y if absf(contact_y - side_y) < absf(contact_y - main_y) else main_y
+	impact_at = game.model.elapsed
+	impact_spring = spring
+
+func draw_impact(age: float, camera: float) -> void:
+	if age < 0.0 or age >= 0.24: return
+	var phase := age / 0.24
+	var out := 1.0 - (1.0 - phase) * (1.0 - phase)
+	var at := impact_point - Vector2(0, camera + 3)
+	var tint: Color = Color("ffce49") if impact_spring else DUST[game.model.world]
+	for side in [-1.0, 1.0]:
+		var shift := Vector2(side * (10.0 + out * 28.0), -sin(phase * PI) * 9.0)
+		geometry.ellipse(at + shift, 10 - phase * 6, 6 - phase * 4, Color(tint, 0.84 * (1 - phase)))
+		geometry.circle(at + shift * 1.4 + Vector2(0, -6), 4 - phase * 2, Color(tint, 0.72 * (1 - phase)))
+		if impact_spring:
+			geometry.line(at + shift, at + shift + Vector2(10 * side, -38 * out), Color("fff4a2", 1 - phase), 3, true)
 
 func burst(pos: Vector2) -> void:
 	if game.low_detail:
 		return
-	for n in range(9):
-		var a := TAU * n / 9
-		sparkles.append({"pos": pos, "vel": Vector2(cos(a), sin(a)) * 85, "life": 0.55})
+	for n in range(5):
+		var a := TAU * n / 5
+		sparkles.append({"pos": pos, "vel": Vector2(cos(a) * 95, sin(a) * 95 - 54), "life": 0.42})
 
 func item_effect(kind: int) -> void:
 	effect_kind = kind
 	effect_time = 0.48 if not game.low_detail else 0.26
-
-func round_box(rect: Rect2, color: Color, radius: int = 12, border: Color = Color.TRANSPARENT) -> void:
-	flush_decoration()
-	var key := str(color) + str(border) + str(radius)
-	if not styles.has(key):
-		var s := StyleBoxFlat.new()
-		s.bg_color = color
-		s.set_corner_radius_all(radius)
-		if border.a > 0:
-			s.border_color = border
-			s.set_border_width_all(2)
-		styles[key] = s
-	var style: StyleBoxFlat = styles[key]
-	draw_style_box(style, rect)
 
 func icon(kind: int, at: Vector2, size: float, tint: Color = Color.WHITE) -> void:
 	icon_batch.rect_region(Rect2(at - Vector2.ONE * size / 2, Vector2.ONE * size), Rect2(kind * 128, 0, 128, 128), ICONS, tint)
@@ -229,33 +236,32 @@ func draws_panel_background() -> bool:
 	return game != null and game.tv and game.player_count > 1
 
 func predicted_landing(player: Dictionary) -> Vector2:
-	if player.v.y < 70.0:
-		return Vector2.INF
-	var best_time := INF
+	if player.v.y < 70.0 or player.invisible > 0: return Vector2.INF
+	var model = game.model
+	var depths: PackedFloat64Array = model.row_depths
+	var first := depths.bsearch(-player.p.y - 330.0 - model.branch_margin)
+	var end := depths.bsearch(-player.p.y + model.branch_margin, false)
 	var best := Vector2.INF
-	var first: int = maxi(0, int(player.highest) - 6)
-	var last: int = mini(game.model.platforms.size(), int(player.highest) + 8)
-	for i in range(first, last):
-		var plat: Dictionary = game.model.platforms[i]
-		var surfaces: Array[Dictionary] = []
-		if game.model.platform_exists(index, i):
-			surfaces.append({"y": float(plat.y), "x": game.model.platform_x(i), "w": float(plat.w), "moving": bool(plat.moving), "i": i})
-		if game.model.branch_exists(index, i):
-			surfaces.append({"y": float(plat.get("branch_y", plat.y)), "x": float(plat.branch_x), "w": float(plat.branch_w), "moving": false, "i": i})
-		for surface in surfaces:
-			var fall: float = float(surface.y) - player.p.y
-			if fall < 24.0 or fall > 330.0:
-				continue
-			var velocity_y: float = float(player.v.y)
-			var flight: float = (-velocity_y + sqrt(velocity_y * velocity_y + 2.0 * game.model.gravity * fall)) / game.model.gravity
-			if flight <= 0.0 or flight >= best_time:
-				continue
-			var projected_x: float = clampf(float(player.p.x) + float(player.v.x) * flight, 16.0, Model.WIDTH - 16.0)
-			var surface_x: float = game.model.platform_x(int(surface.i), game.model.elapsed + flight) if bool(surface.moving) else float(surface.x)
-			if absf(projected_x - surface_x) <= float(surface.w) * 0.5 + game.model.landing_half_width:
-				best_time = flight
-				best = Vector2(projected_x, float(surface.y))
+	for i in range(end - 1, first - 1, -1):
+		if model.endless and i < player.highest: break
+		var plat: Dictionary = model.platforms[i]
+		if model.platform_exists(index, i) and not plat.get("drop_on_contact", false):
+			best = project_surface(player, best, plat.x, plat.y, plat.w, i if plat.moving else -1)
+		if model.branch_exists(index, i):
+			best = project_surface(player, best, plat.branch_x, plat.get("branch_y", plat.y), plat.branch_w, -1)
 	return best
+
+func project_surface(player: Dictionary, best: Vector2, x: float, y: float, width: float, moving: int) -> Vector2:
+	var fall: float = y - player.p.y
+	if y >= best.y or fall < 0.0 or fall > 330.0: return best
+	var gravity: float = game.model.gravity
+	# Semi-implicit fixed step, assuming the current horizontal speed holds.
+	var vy: float = player.v.y + gravity / 120.0
+	var flight := 2.0 * fall / (sqrt(vy * vy + 2.0 * gravity * fall) + vy)
+	var projected := clampf(player.p.x + player.v.x * flight, 24.0, Model.WIDTH - 24.0)
+	if moving >= 0: x = game.model.platform_x(moving, game.model.elapsed + flight)
+	if absf(projected - x) > width * 0.5 + game.model.landing_half_width: return best
+	return Vector2(projected, y)
 
 func star(at: Vector2, radius: float, tint: Color = Color("ffce4c")) -> void:
 	atlas_item(self, Art.STAR, at, radius * 2.0, tint.a)
@@ -278,41 +284,33 @@ func _draw() -> void:
 	geometry.clear(); icon_batch.clear(); item_batch.clear(); power_texts.clear()
 	var model = game.model
 	var player: Dictionary = model.players[index]
-	var camera: float = camera_for(player, game.visual_position(index), game.visual_camera(index))
+	var camera := render_camera
 	var time: float = model.elapsed
-	# The main scene already paints a full-screen background. Repainting it inside
-	# the phone's clipped playfield created a visible inner rectangle. Split-screen
-	# TV panels still need their own background because each has separate bounds.
-	if draws_panel_background():
-		var overscan: float = maxf(0.0, (game.views[index].size.x / maxf(scale.x, 0.01) - Model.WIDTH) * 0.5)
-		var panel_rect := Rect2(-overscan, 0, Model.WIDTH + overscan * 2.0, view_height)
-		if model.world == 0:
-			draw_texture_rect_region(BACKGROUND, panel_rect, Rect2(0, 0, BACKGROUND.get_width(), BACKGROUND.get_height() * 0.72))
-		else:
-			var texture: Texture2D = EXTRA_BG if model.world >= 3 else WORLD_BG
-			var panel: int = model.world - (3 if model.world >= 3 else 1)
-			var source := Rect2(panel * texture.get_width() / 2.0, 0, texture.get_width() / 2.0, texture.get_height() * 0.94)
-			draw_texture_rect_region(texture, panel_rect, source)
 	if not game.low_detail:
 		draw_ambience(model.world, time, camera)
-	# A few slow clouds at high elevations; scene art remains visible underneath.
-	for k in range(0):
-		var cy := fposmod(k * 177.0 - camera * 0.15, 660.0) - 50
-		cloud(Vector2(30 + k * 137, cy), 1.3, 0.94)
+		draw_impact(time - impact_at, camera)
 	for i in range(row_first, row_end):
 		var plat: Dictionary = model.platforms[i]
 		var y: float = plat.y - camera
 		if y < -140 or y > view_height + 90:
 			continue
+		# An alternate ledge (and its reward) survives a broken main ledge.
+		if plat.has("branch_x"):
+			var bx: float = plat.branch_x
+			var by: float = float(plat.get("branch_y", plat.y)) - camera
+			if branches[i].visible and plat.get("shortcut", false):
+				draw_shortcut_marker(Vector2(bx, by - 25))
+			if not model.endless and not player.branch_collected.has(i):
+				for bonus in range(3): star(Vector2(bx + (bonus - 1) * 17, by - 48 - (8 if bonus == 1 else 0)), 8)
 		if not model.platform_exists(index, i): continue
 		var x: float = model.platform_x(i)
 		var w: float = plat.w
-		if not game.low_detail:
-			if i % 3 == 0:
-				flower(Vector2(x - w * 0.3, y - 6), Color("fff6d4"))
-				flower(Vector2(x + w * 0.34, y - 5), Color("f6a9b7"))
 		if plat.spring:
-			object_on_surface(Art.SPRING, Vector2(x, y + 1), 54)
+			var age := time - impact_at
+			var h := 50.0
+			if not game.low_detail and impact_spring and i == impact_row and age >= 0 and age < 0.26:
+				h -= 27.0 * exp(-age * 14.0) * cos(age * 31.0)
+			item_batch.rect_region(Rect2(x - 19, y + 1 - h, 38, h), Art.OBJECT_REGIONS[Art.SPRING], ITEMS, Color.WHITE)
 			draw_spring_guide(Vector2(x, y - 65), float(plat.spring_target_x) - x)
 		if plat.mud:
 			# Match the visible patch exactly to the existing collision footprint;
@@ -328,9 +326,19 @@ func _draw() -> void:
 		if plat.checkpoint and i > 0 and i < model.course_steps:
 			object_on_surface(Art.CHECKPOINT, Vector2(x - w * 0.32, y), 38)
 		if not model.endless and i > 0 and i < model.course_steps and not player.collected.has(i):
-			star(Vector2(x, y - 55 + sin(time * 2.5 + i) * 4), 13)
+			var lift := 0.0 if game.low_detail else sin(time * 2.5 + i) * 3.0
+			star(Vector2(x, y - 55 + lift), 13)
 		if plat.enemy:
-			draw_creature(Vector2(model.enemy_x(i), y), model.world)
+			var crab: bool = model.world in [3, 4]
+			var flip := not crab and cos(time * 1.6 + i) < 0
+			var hop := 0.0 if game.low_detail else absf(sin(time * (8.0 if crab else 4.0) + i)) * (3.0 if crab else 1.5)
+			var cell := Art.CRAB if crab else Art.SNAIL
+			var size := Art.object_size(cell, 61.0 if crab else 49.0)
+			var at := Vector2(model.enemy_x(i), y)
+			geometry.ellipse(at - Vector2(0, 6), size.x * 0.46, 5.0, Color("1a36454f"))
+			var rect := Rect2(at - Vector2(size.x / 2, size.y + hop), size)
+			if flip: rect.size.x = -rect.size.x
+			item_batch.rect_region(rect, Art.OBJECT_REGIONS[cell], ITEMS, Color.WHITE)
 		if plat.orb:
 			var orb: Vector2 = model.orb_position(i) - Vector2(0, camera)
 			var tint: Color = [Color("f4b976"), Color("adc6fa"), Color("aae6f5"), Color("6fdfed"), Color("f6d979")][model.world]
@@ -341,20 +349,15 @@ func _draw() -> void:
 			for dx in [-4, 4]: geometry.circle(orb + Vector2(dx, 2), 1.8, Color("396368"))
 		if i == model.course_steps and not model.endless:
 			draw_finish(Vector2(x, y))
-		if plat.has("branch_x"):
-			var bx: float = plat.branch_x
-			var by: float = float(plat.get("branch_y", plat.y)) - camera
-			if model.branch_exists(index, i):
-				geometry.circle(Vector2(bx, by - 8), 5, Color("fff1bc"))
-				if bool(plat.get("shortcut", false)): draw_shortcut_marker(Vector2(bx, by - 30))
-			if not model.endless and not player.branch_collected.has(i):
-				for bonus in range(3): star(Vector2(bx + (bonus - 1) * 17, by - 48 - (8 if bonus == 1 else 0)), 8)
 	if not game.tv:
 		var landing := predicted_landing(player)
 		if landing != Vector2.INF:
-			var landing_at := landing - Vector2(0, camera + 5)
-			geometry.ellipse(landing_at, 27, 7, Color(1.0, 0.91, 0.46, 0.24), true)
-			geometry.arc(landing_at, 11, 0, TAU, 24, Color(1.0, 0.96, 0.72, 0.86), 2.0, true)
+			var at := landing - Vector2(0, camera + 10)
+			var proximity := 1.0 - clampf((landing.y - player.p.y) / 330.0, 0.0, 1.0)
+			var rx := 14.0 + 9.0 * proximity
+			geometry.ellipse(at, rx + 3, 7.5, Color("174955"))
+			geometry.ellipse(at, rx, 4.5, Color("fff8cd"))
+			geometry.ellipse(at, rx - 5, 2.6, Color("f8ac33"))
 	if model.surprise_mode:
 		for box_id in range(Model.BOX_STEPS.size()):
 			if player.boxes_taken.has(box_id): continue
@@ -368,7 +371,7 @@ func _draw() -> void:
 		if at.y < -40 or at.y > view_height + 40: continue
 		draw_power(at, power)
 		power_texts.append({"at": at + Vector2(-52, -32), "text": ["درع", "مغناطيس", "إنقاذ"][power]})
-	var center: Vector2 = player.p - Vector2(0, camera + 50)
+	var center := hero.position - Vector2(0, 50)
 	if player.shield > 0:
 		geometry.circle(center, 61, Color(0.32, 0.84, 0.88, 0.08))
 		geometry.arc(center, 61, -PI * 0.4, PI * 1.42, 48, Color(0.55, 0.94, 0.97, 0.82), 4, true)
@@ -394,14 +397,14 @@ func _draw() -> void:
 					geometry.circle(pos + Vector2(cos(petal * TAU / 5), sin(petal * TAU / 5)) * 9, 8, Color("f795b6"))
 				geometry.circle(pos, 7, Color("fff2a0"))
 	# Ground trim at the beginning.
-	if camera > -100:
-		for k in range(10):
-			flower(Vector2(k * 61 + 14, 574 - camera), Color("fff5ce") if k % 2 == 0 else Color("f5a1b4"))
+	if not game.low_detail and terrain[0].visible and model.endless_base == 0:
+		for k in [0, 1, 5, 6]:
+			flower(Vector2(Model.CENTER + (k - 3) * 48, Model.START_Y - 32 - camera), Color("fff5ce") if k % 2 == 0 else Color("f5a1b4"))
 	if player.invulnerable > 0:
-		var pos: Vector2 = player.p - Vector2(0, camera)
+		var pos := hero.position
 		cloud(pos + Vector2(-27, 5), 0.85, 0.88)
 	for s in sparkles:
-		star(s.pos - Vector2(0, camera), maxf(2, s.life * 10), Color(1, 0.82, 0.3, s.life / 0.55))
+		star(s.pos - Vector2(0, camera), maxf(2, s.life * 19), Color(1, 0.82, 0.3, s.life / 0.42))
 
 	flush_decoration()
 	for text in power_texts:
@@ -412,15 +415,14 @@ func flush_decoration() -> void:
 	geometry.clear(); icon_batch.clear(); item_batch.clear()
 
 func draw_ambience(world: int, time: float, camera: float) -> void:
-	var tints := [Color("ffe59a"), Color("e7f5ff"), Color("d8f5ff"), Color("ffd58f"), Color("70f5d4")]
-	var tint: Color = tints[world]
-	for mote in range(8):
+	var tint: Color = DUST[world]
+	for mote in range(5 if game.player_count >= 3 else 10):
 		var speed := 3.0 + world * 0.7 + mote % 3
 		var x := fposmod(43.0 + mote * 131.0 + time * speed * (1 if mote % 2 == 0 else -1), 600.0) - 20.0
-		var y := fposmod(31.0 + mote * 173.0 - camera * 0.075 + sin(time * 0.7 + mote) * 12.0, view_height + 80.0) - 40.0
+		var y := fposmod(31.0 + mote * 173.0 - camera * 0.18 + sin(time * 0.7 + mote) * 12.0, view_height + 80.0) - 40.0
 		var pulse := 0.55 + sin(time * 1.6 + mote * 1.9) * 0.18
-		geometry.circle(Vector2(x, y), 7.0 + mote % 3, Color(tint, 0.045 * pulse))
-		geometry.circle(Vector2(x, y), 1.8 + mote % 2, Color(tint, 0.48 * pulse))
+		geometry.circle(Vector2(x, y), 7.0 + mote % 3, Color(tint, 0.12 * pulse))
+		geometry.circle(Vector2(x, y), 1.8 + mote % 2, Color(tint, 0.82 * pulse))
 
 func draw_spring_guide(at: Vector2, horizontal_delta: float) -> void:
 	var lean := clampf(horizontal_delta / 220.0, -1.0, 1.0)
@@ -434,6 +436,7 @@ func draw_shortcut_marker(at: Vector2) -> void:
 		var center := at + Vector2(0, -step * 12)
 		geometry.polyline(PackedVector2Array([center + Vector2(-9, 7), center, center + Vector2(9, 7)]), Color("ffd96e"), 3.5, true)
 
+static var shard := PackedVector2Array([Vector2(-7, -4), Vector2(5, -6), Vector2(8, 3), Vector2(-2, 7)])
 func crumble(at: Vector2, width: float) -> void:
 	if game.low_detail: return
 	for n in range(8):
@@ -442,45 +445,46 @@ func crumble(at: Vector2, width: float) -> void:
 func draw_terrain() -> void:
 	if game == null or configured_model != game.model: return
 	terrain_batch.clear()
-	var texture: Texture2D
-	for i in range(terrain.size()):
-		for tile in [terrain[i], branches[i]]:
-			if not tile.visible or tile.texture == null: continue
-			texture = tile.texture
-			var source: Rect2 = tile.region_rect if tile.region_enabled else Rect2(Vector2.ZERO, texture.get_size())
-			terrain_batch.rect_region(Rect2(tile.position + Vector2(0, render_camera), source.size * tile.scale), source, texture, tile.modulate)
-	if texture != null: terrain_batch.submit(terrain_canvas, texture)
+	for i in range(row_first, row_end):
+		if terrain[i].visible: submit_tile(terrain[i])
+		if branches[i].visible: submit_tile(branches[i])
+	terrain_batch.submit(terrain_canvas, PLATFORM)
+
+func submit_tile(tile: Tile) -> void:
+	terrain_batch.rect_region(Rect2(tile.position, tile.region_rect.size * tile.scale), tile.region_rect, PLATFORM, Color.WHITE)
 
 func draw_platform_marks() -> void:
 	if game == null or configured_model != game.model: return
 	if not is_visible_in_tree() or game == null or game.model == null or index >= game.model.players.size(): return
 	mark_batch.clear()
 	var model = game.model
-	var camera := 0.0 # World-space marks scroll as a cached layer.
-	for i in range(model.platforms.size()):
+	for i in range(row_first, row_end):
+		if not terrain[i].visible: continue
 		var plat: Dictionary = model.platforms[i]
 		var remaining: int = model.remaining_jumps(index, i)
-		var y: float = plat.y - camera
-		if remaining <= 0 or not terrain[i].visible: continue
+		var y: float = plat.y
+		if remaining <= 0: continue
 		var x: float = model.platform_x(i)
 		# After its first contact the two-use floor switches to the one-use art.
 		if plat.durability == 2 and remaining == 1:
 			mark_batch.circle(Vector2(x, y + 7), 3, Color("ffdb58"))
 		if bool(plat.get("drop_on_contact", false)):
-			var warning := Vector2(x, y - 30)
+			var warning := Vector2(x, y - 22)
+			mark_batch.circle(warning - Vector2(0, 8), 15.0, Color("952a4e"))
 			mark_batch.polyline(PackedVector2Array([warning + Vector2(-10, -6), warning, warning + Vector2(10, -6)]), Color("fff1a6"), 4.0, true)
-			mark_batch.line(warning + Vector2(0, -21), warning + Vector2(0, -7), Color("fff1a6"), 3.0, true)
+			mark_batch.line(warning + Vector2(0, -18), warning + Vector2(0, -7), Color("fff1a6"), 3.0, true)
 		elif bool(plat.get("instant_break", false)):
 			for arrow in [-1, 1]:
 				var warning := Vector2(x + arrow * 17, y - 28)
 				mark_batch.polyline(PackedVector2Array([warning + Vector2(-5, -4), warning, warning + Vector2(5, -4)]), Color("fff1a6"), 3.0, true)
 		if game.model.branch_exists(index, i) and bool(plat.get("branch_fragile", false)):
 			var bx: float = float(plat.branch_x)
-			var by: float = float(plat.branch_y) - camera
+			var by: float = plat.branch_y
 			mark_batch.polyline(PackedVector2Array([Vector2(bx - 10, by), Vector2(bx - 3, by + 7), Vector2(bx + 3, by + 2), Vector2(bx + 10, by + 12)]), Color("8e433c"), 3.0, true)
 	for piece in debris:
-		var at: Vector2 = piece.pos - Vector2(0, camera)
-		mark_batch.polygon(PackedVector2Array([at + Vector2(-7, -4), at + Vector2(5, -6), at + Vector2(8, 3), at + Vector2(-2, 7)]), Color(0.87, 0.65, 0.42, piece.life / 0.55))
+		var tint: Color = CHIPS[model.world]
+		var shape := Transform2D(piece.vel.x * (0.55 - piece.life) * 0.12, piece.pos)
+		mark_batch.polygon(shape * shard, Color(tint, piece.life / 0.55))
 
 	mark_batch.submit(marks)
 
@@ -491,7 +495,7 @@ func draw_ink_effects() -> void:
 	if player.ink > 0:
 		if ink_cache_seed != int(player.ink_seed) or ink_cache_height != int(view_height):
 			build_ink_shapes(int(player.ink_seed))
-		var alpha := 0.94 * minf(1.0, player.ink / 0.24)
+		var alpha := 0.94 # Fade the canvas, never retessellate a fading splat.
 		for shape in ink_shapes:
 			painted_ink(shape.points, alpha)
 			ink_batch.polyline(shape.outline, Color(0.02, 0.16, 0.21, alpha * 0.55), 2.0, true)
@@ -516,10 +520,8 @@ func painted_ink(points: PackedVector2Array, alpha: float) -> void:
 func draw_screen_effects() -> void:
 	if not is_visible_in_tree() or game == null or game.model == null or index >= game.model.players.size(): return
 	fx_batch.clear(); fx_items.clear()
-	var player: Dictionary = game.model.players[index]
 	if effect_time > 0 and effect_kind >= 0:
-		var camera := camera_for(player, game.visual_position(index), game.visual_camera(index))
-		var at: Vector2 = player.p - Vector2(0, camera + 45)
+		var at := hero.position - Vector2(0, 45)
 		var phase := 1.0 - effect_time / (0.26 if game.low_detail else 0.48)
 		var size := lerpf(62, 102, phase)
 		var alpha := sin(phase * PI) * 0.88
@@ -562,9 +564,6 @@ func build_ink_shapes(seed: int) -> void:
 			"drip_to": center + Vector2(radius * rng.randf_range(-0.45, 0.45), radius * rng.randf_range(1.15, 1.65)),
 			"drip_width": rng.randf_range(5.0, 11.0)})
 
-func draw_creature(at: Vector2, world: int) -> void:
-	object_on_surface(Art.CRAB if world in [3, 4] else Art.SNAIL, at, 61 if world in [3, 4] else 49)
-
 func draw_power(at: Vector2, kind: int, scale_factor: float = 1.0) -> void:
 	atlas_item(self, [Art.SHIELD, Art.MAGNET, Art.RESCUE][kind], at, 54 * scale_factor)
 
@@ -592,47 +591,81 @@ func camera_for(p: Dictionary, shown_position: Vector2 = Vector2.INF, shown_came
 	return maxf(climb_camera, position.y + reserve - view_height)
 
 func configure_terrain() -> void:
-	# Grow the reusable sprite pool for longer chapters; shorter chapters hide
-	# the spare nodes and reuse the same pool on the next stage.
-	while terrain.size() < game.model.platforms.size():
-		var tile := Sprite2D.new(); tile.centered = false
-		tile.material = terrain[0].material; tile.visibility_layer = 0
-		add_child(tile); terrain.append(tile)
-		var branch := Sprite2D.new(); branch.centered = false
-		branch.material = tile.material; branch.visibility_layer = 0
-		add_child(branch); branches.append(branch)
-	configured_model = game.model
-	configured_base = game.model.endless_base
-	ink_cache_seed = -1; fx_seed = -2
-	offsets.clear(); branch_offsets.clear()
-	row_depths.clear(); row_margin = 230.0
-	row_first = 0; row_end = 0
-	for tile in terrain: tile.visible = false
-	for branch in branches: branch.visible = false
-	for i in range(game.model.platforms.size()):
-		var plat: Dictionary = game.model.platforms[i]
-		row_depths.append(-float(plat.y))
-		row_margin = maxf(row_margin, absf(float(plat.get("branch_y", plat.y)) - float(plat.y)) + 150.0)
-		var tile: Sprite2D = terrain[i]
-		var art_id := Art.platform_id(game.model.world, Art.platform_kind(plat, game.model.remaining_jumps(index, i)))
-		offsets.append(register_tile(tile, float(plat.w), art_id))
-		var branch: Sprite2D = branches[i]
-		var branch_kind := 2 if bool(plat.get("branch_fragile", false)) else 1
-		branch_offsets.append(register_tile(branch, float(plat.get("branch_w", plat.w)), Art.platform_id(game.model.world, branch_kind)))
+	var model = game.model
+	if configured_model != model:
+		effect_time = 0.0
+		impact_at = -100.0
+		sparkles.clear()
+		debris.clear()
+	configured_model = model
+	configured_base = model.endless_base
+	ink_cache_seed = -1
+	fx_seed = -2
+	for i in range(row_first, row_end):
+		terrain[i].visible = false
+		branches[i].visible = false
+	row_margin = model.branch_margin + 150.0
+	row_first = 0
+	row_end = 0
+	while terrain.size() < model.platforms.size():
+		terrain.append(Tile.new())
+		branches.append(Tile.new())
 
-func register_tile(tile: Sprite2D, width: float, art_id: int) -> Vector2:
-	tile.texture = PLATFORM; tile.region_enabled = true
-	tile.region_filter_clip_enabled = true
-	tile.region_rect = Art.PLATFORM_REGIONS[art_id]
-	tile.scale = Vector2.ONE * width / tile.region_rect.size.x
-	tile.modulate = Color.WHITE
-	return Vector2(-width * 0.5, -float(Art.LANDING_LIPS[art_id]) * tile.scale.y)
-
-func row_bound(depth: float) -> int:
-	var first := 0
-	var last := row_depths.size()
-	while first < last:
-		var middle := (first + last) / 2
-		if row_depths[middle] < depth: first = middle + 1
-		else: last = middle
-	return first
+func update_tiles(camera: float, refresh: bool) -> bool:
+	var model = game.model
+	var depths: PackedFloat64Array = model.row_depths
+	var first := depths.bsearch(-camera - view_height - row_margin)
+	var end := depths.bsearch(-camera + row_margin)
+	# Placement in world space means a camera pan is a pair of translations.
+	# Only revisit a static row when a boundary crosses it or its state changes.
+	var clip_first := depths.bsearch(-camera - view_height - 90.0, false)
+	var clip_end := depths.bsearch(-camera + 90.0)
+	var dirty := refresh or clip_first != visible_first or clip_end != visible_end
+	if not dirty and not moving_in_view and first == row_first and end == row_end:
+		if model.branch_margin <= 0.0 or (camera > branch_min and camera < branch_max): return false
+	visible_first = clip_first
+	visible_end = clip_end
+	for i in range(row_first, row_end):
+		if i < first or i >= end:
+			dirty = dirty or terrain[i].visible or branches[i].visible
+			terrain[i].visible = false
+			branches[i].visible = false
+	row_first = first
+	row_end = end
+	branch_min = -INF
+	branch_max = INF
+	moving_in_view = false
+	for i in range(first, end):
+		var plat: Dictionary = model.platforms[i]
+		var tile := terrain[i]
+		var remaining: int = model.remaining_jumps(index, i)
+		var show_main := i >= clip_first and i < clip_end and remaining != 0
+		if show_main:
+			if refresh or not tile.visible:
+				tile.register(plat.w, Art.platform_id(model.world, Art.platform_kind(plat, remaining)))
+			if plat.moving: moving_in_view = true
+			var pos := Vector2(model.platform_x(i), plat.y) + tile.offset
+			dirty = dirty or tile.position != pos
+			tile.position = pos
+		dirty = dirty or tile.visible != show_main
+		tile.visible = show_main
+		var branch := branches[i]
+		var show_branch := false
+		if model.branch_exists(index, i):
+			var y: float = plat.get("branch_y", plat.y)
+			var enter := y - view_height - 90.0
+			var leave := y + 90.0
+			if camera <= enter:
+				branch_max = minf(branch_max, enter)
+			elif camera >= leave:
+				branch_min = maxf(branch_min, leave)
+			else:
+				branch_min = maxf(branch_min, enter)
+				branch_max = minf(branch_max, leave)
+				show_branch = true
+				if refresh or not branch.visible:
+					branch.register(plat.branch_w, Art.platform_id(model.world, 2 if plat.get("branch_fragile", false) else 1))
+					branch.position = Vector2(plat.branch_x, y) + branch.offset
+		dirty = dirty or branch.visible != show_branch
+		branch.visible = show_branch
+	return dirty

@@ -27,16 +27,16 @@ func run():
 			var plat: Dictionary = game.model.platforms[row]
 			p.p.y = plat.y - 60; p.camera = p.p.y - 345
 			game.pace.reset(game.model,1); stage._process(0)
-			var tile: Sprite2D = stage.terrain[row]
+			var tile = stage.terrain[row]
 			var id: int = Art.platform_id(game.model.world, Art.platform_kind(plat,game.model.remaining_jumps(0,row)))
-			var visible_top: float = tile.position.y + stage.render_camera + float(Art.LANDING_LIPS[id]) * tile.scale.y
+			var visible_top: float = tile.position.y + stage.terrain_canvas.position.y + stage.render_camera + float(Art.LANDING_LIPS[id]) * tile.scale.y
 			check(absf(visible_top - plat.y) < 0.01, "Painted landing lip coincides with collision %d/%d" % [level,row])
 			check(is_equal_approx(tile.region_rect.size.x * tile.scale.x,plat.w), "Painted width coincides with collision")
-			check(tile.material == null and stage.terrain_canvas.material == null, "Transparent terrain does not run chroma shader")
+			check(stage.terrain_canvas.material == null, "Transparent terrain does not run chroma shader")
 			if game.model.branch_exists(0,row) and stage.branches[row].visible:
-				var branch: Sprite2D = stage.branches[row]
+				var branch = stage.branches[row]
 				var bid: int = Art.platform_id(game.model.world,2 if plat.get("branch_fragile",false) else 1)
-				var lip: float = branch.position.y + stage.render_camera + float(Art.LANDING_LIPS[bid]) * branch.scale.y
+				var lip: float = branch.position.y + stage.terrain_canvas.position.y + stage.render_camera + float(Art.LANDING_LIPS[bid]) * branch.scale.y
 				check(absf(lip - float(plat.get("branch_y",plat.y))) < 0.01, "Alternate painted lip coincides with collision %d/%d: %f vs %f" % [level,row,lip,float(plat.get("branch_y",plat.y))])
 			if plat.mud:
 				check(plat.has("branch_x") and plat.branch_safe and plat.mud_half_width * 2 < plat.w * 0.5, "Mud keeps dry ends and permanent bypass")

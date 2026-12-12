@@ -46,6 +46,9 @@ func run():
 	stage.item_effect(0)
 	for frame in range(10): await process_frame
 	check(counts.ink == ink_count and counts.flash > 1, "Weapon flash animates without rebuilding the ink")
+	p.ink = 0.12
+	await settle()
+	check(counts.ink == ink_count and is_equal_approx(stage.ink_canvas.modulate.a, 0.5), "Ink fades without rebuilding its silhouette")
 	p.ink_seed += 1
 	await settle()
 	check(counts.ink > ink_count, "Adjacent large ink seeds are not lost to float precision")

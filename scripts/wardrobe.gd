@@ -14,24 +14,49 @@ const FOOT_ANCHORS := [
 ]
 const BODY_HEIGHT := 0.8671875
 const VICTORY_FRAME := 8
+# Airborne reference points in the 512 px cells. The tucked pose moves
+# the feet toward the torso, so registering that pose by the soles alone
+# makes the head jump DOWN at the apex. Follow the head through the arc
+# and return to the exact sole pivot before touchdown.
+const CROWN := [
+	[Vector2(229,88), Vector2(230,73), Vector2(234,65), Vector2(231,111), Vector2(234,62), Vector2(230,67)],
+	[Vector2(217,88), Vector2(219,61), Vector2(223,71), Vector2(228,94), Vector2(226,50), Vector2(226,49)],
+	[Vector2(220,69), Vector2(227,58), Vector2(228,56), Vector2(227,136), Vector2(230,45), Vector2(232,52)],
+	[Vector2(219,73), Vector2(231,64), Vector2(235,56), Vector2(225,107), Vector2(225,64), Vector2(225,59)]
+]
+
+static func airborne_offset(outfit: int, frame: int, flip: bool) -> Vector2:
+	if frame < 1 or frame >= 6: return Vector2.ZERO
+	var head: Vector2 = CROWN[outfit][frame - 1]
+	var extension: Vector2 = CROWN[outfit][5]
+	var dx: float = extension.x - head.x + 512.0 * (FOOT_ANCHORS[outfit][frame].x - FOOT_ANCHORS[outfit][6].x)
+	return Vector2(-dx if flip else dx, extension.y - head.y)
+
+static func flight_frame(velocity: float, squash: float, hold: float, finish: float) -> int:
+	if finish >= 0: return VICTORY_FRAME
+	if hold > 0: return 7
+	return jump_frame(velocity, squash)
+
 static func jump_frame(velocity_y: float, squash: float) -> int:
-	if squash > 0.68: return 7
+	if squash >= 0.89: return 7
 	if velocity_y < -800: return 1
 	if velocity_y < -440: return 2
 	if velocity_y < -120: return 3
 	if velocity_y < 120: return 4
-	if velocity_y < 420: return 5
+	if velocity_y < 360: return 5
 	return 6
 static func cell_size(sprite: Sprite2D) -> Vector2:
 	return sprite.texture.get_size() / 3.0
 static func style(sprite: Sprite2D, outfit: int, pack: int) -> void:
+	sprite.set_meta("outfit", clampi(outfit, 0, 3))
+	sprite.texture = load(CHARACTER_PATHS[clampi(outfit, 0, 3)])
+	if pack == 0:
+		sprite.material = null
+		return
 	if sprite.material == null or sprite.material.shader != CHARACTER_SHADER:
 		sprite.material = ShaderMaterial.new()
 		sprite.material.shader = CHARACTER_SHADER
-	sprite.set_meta("outfit", clampi(outfit, 0, 3))
-	sprite.texture = load(CHARACTER_PATHS[clampi(outfit, 0, 3)])
 	sprite.material.set_shader_parameter("pack_palette", pack)
-	sprite.material.set_shader_parameter("teal_pack", outfit == 1)
 static func pose(sprite: Sprite2D, frame: int) -> void:
 	var cell := cell_size(sprite)
 	sprite.centered = false

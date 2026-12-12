@@ -17,7 +17,9 @@ const WORLD_ART_PATH := "res://assets/ui/world-islands-v1.png"
 var world_art: Texture2D
 const MENU_ART_PATH := "res://assets/ui/menu-sky-v2.png"
 var menu_art: Texture2D
-const BACKGROUND = preload("res://assets/garden-v2.png")
+const SCENERY := ["res://assets/garden-v2.png", "res://assets/world-backgrounds.png", "res://assets/coast-forest-backgrounds.png"]
+const SKY := [Color("317c93"), Color("485a96"), Color("25688c"), Color("16798a"), Color("242d60")]
+var scenery: Texture2D
 const BLUE := Color("167a95")
 const ORANGE := Color("cc6542")
 const INK := Color("173f3e")
@@ -88,7 +90,9 @@ var modal: Control
 var hud: Control
 var views: Array = []
 var stages: Array = []
-var star_labels: Array = []
+const RACER_COLORS := [Color("1473b8"), Color("b84d1c"), Color("137150"), Color("8243af")]
+var star_labels: Array[Label] = []
+var secret_labels: Array[Label] = []
 var height_labels: Array = []
 var item_labels: Array = []
 var item_icons: Array = []
@@ -149,6 +153,11 @@ func _ready() -> void:
 				demo = true
 				smoke = true
 				tv = marker == "smoke-tv.flag"
+	if "--test" in args and DisplayServer.get_name() == "headless":
+		# Automated simulations can run thousands of ticks before the audio
+		# mixer gets a single buffer. Keep those runs silent from the outset.
+		music_volume = 0.0
+		effects_volume = 0.0
 	if demo or "--test" in args or "--capture-lobby" in args:
 		storage_path = "user://test-journey.json"
 	else:
@@ -378,6 +387,7 @@ func button(parent: Node, text: String, rect: Rect2, callback: Callable, primary
 func clear_modal() -> void:
 	queue_redraw()
 	illustration = null
+	help_time = 0.0
 	for child in modal.get_children():
 		modal.remove_child(child)
 		child.queue_free()
@@ -387,6 +397,7 @@ func portrait(parent: Node, row: int, at: Vector2, height: float, frame: int = 0
 	Wardrobe.style(sprite, row, pack_override if pack_override >= 0 else (preview_pack if state == "wardrobe" else backpack))
 	Wardrobe.pose(sprite, frame)
 	sprite.position = at + Vector2(0, height / 2)
+	sprite.set_meta("rest", sprite.position)
 	sprite.scale = Vector2.ONE * Wardrobe.scale_for(sprite, height)
 	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	parent.add_child(sprite)
@@ -478,9 +489,10 @@ func show_lobby() -> void:
 	label(modal, "قفزة جديدة… ومغامرة تنتظرك", Rect2(x, top + 91, w, 34), 19, MENU_TEAL)
 	var actions_y := bottom - 200
 	var height := minf(420, maxf(130, actions_y - top - 150))
+	height *= 0.89 # Reserve room for the lifted fist and the arc.
 	var feet := Vector2(canvas_size.x / 2, actions_y - 26)
 	menu_landing(feet + Vector2(-122, 0), 244)
-	illustration = portrait(modal, costume, feet - Vector2(0, height / 2), height, 2)
+	illustration = portrait(modal, costume, feet - Vector2(0, height / 2), height)
 	menu_action("لاعب واحد", "مراحل أو صعود لا نهائي", Rect2(x, actions_y, w, 100), func(): enter_play_setup(1), 0, true).grab_focus()
 	var half := (w - 14) / 2
 	button(modal, "الإعدادات", Rect2(x, actions_y + 118, half, 64), func(): settings_return = "lobby"; show_settings())
@@ -640,12 +652,12 @@ func show_tutorial(for_start: bool = false) -> void:
 	var r := menu_rect
 	box(modal, r, Color("fff9e9"), Color("f3d080"), 30)
 	label(modal, "نقفز إلى القمّة!", Rect2(r.position + Vector2(20, 30), Vector2(r.size.x - 40, 60)), 32)
-	illustration = portrait(modal, costume, r.position + Vector2(r.size.x / 2, 245), 220, 1)
+	illustration = portrait(modal, costume, r.position + Vector2(r.size.x / 2, 259), 192)
 	label(modal, "←                    →", Rect2(r.position + Vector2(20, 295), Vector2(r.size.x - 40, 65)), 43, BLUE)
 	var tv_help := "القفز تلقائي\nحرّك العصا أو أسهم الريموت يمينًا ويسارًا\nالزر الأيمن للاستراحة\nاجمع النجوم وتابع إلى القمّة"
 	if setup_active and player_count > 1 and surprise_mode:
 		tv_help = "القفز تلقائي\nحرّك العصا يمينًا ويسارًا\nافتح الصناديق واستعمل الأداة بالزر السفلي A\nالحبر يظهر كلطخات عشوائية على شاشة المنافس"
-	label(modal, ("صعود لا نهائي للاعب واحد\nتحرّك لتختار الأرضية التالية\nكلما ارتفعت، صغرت الأرضيات\nسقوط واحد ينهي المحاولة" if endless_mode else (tv_help if tv else ("القفز تلقائي\nأمِل الهاتف أو اسحب بإصبعك\nاجمع النجوم… وابحث عن الزهور!\nنقطة: قفزة • نقطتان: قفزتان" if tilt_enabled else "القفز تلقائي\nاسحب بإصبعك يمينًا ويسارًا\nاجمع النجوم… وابحث عن الزهور!\nنقطة: قفزة • نقطتان: قفزتان"))), Rect2(r.position + Vector2(15, 372), Vector2(r.size.x - 30, 130)), 22)
+	label(modal, ("صعود لا نهائي للاعب واحد\nتحرّك لتختار الأرضية التالية\nكلما ارتفعت، صغرت الأرضيات\nسقوط واحد ينهي المحاولة" if endless_mode else (tv_help if tv else ("القفز تلقائي\nأمِل الهاتف أو اسحب بإصبعك\nاجمع النجوم… وابحث عن الزهور!\nتجنّب الأرضيات ذات السهم الأحمر" if tilt_enabled else "القفز تلقائي\nاسحب بإصبعك يمينًا ويسارًا\nاجمع النجوم… وابحث عن الزهور!\nتجنّب الأرضيات ذات السهم الأحمر"))), Rect2(r.position + Vector2(15, 372), Vector2(r.size.x - 30, 130)), 22)
 	button(modal, "هيا نلعب!" if tutorial_starts_run else "فهمت • رجوع", Rect2(r.position + Vector2(25, r.size.y - 90), Vector2(r.size.x - 50, 64)), finish_tutorial, true).grab_focus()
 	help_time = 0
 	play_sound("help")
@@ -674,47 +686,87 @@ func handle_back() -> void:
 	last_back_msec = now
 	menu_back()
 
+func score_icon(texture: Texture2D, rect: Rect2) -> TextureRect:
+	var icon := TextureRect.new()
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.texture = texture
+	icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	hud.add_child(icon)
+	icon.size = rect.size
+	icon.position = rect.position
+	return icon
+
 func build_hud() -> void:
 	for c in hud.get_children(): hud.remove_child(c); c.queue_free()
 	star_labels.clear()
+	secret_labels.clear()
 	height_labels.clear()
 	item_labels.clear()
 	item_icons.clear()
 	touch_item_button = null
 	guide_panel = null
+	guide_label = null
 	progress_bars.clear()
+	hud.visible = state in ["countdown", "racing", "paused", "finish"]
+	if not hud.visible:
+		perf_label = null
+		return
+	var split := player_count > 1 and tv
+	var pause_size := 46.0 if tv else 64.0
+	var pause_rect := Rect2(canvas_size.x - pause_size - 14, safe_top, pause_size, pause_size)
+	var flower := AtlasTexture.new()
+	flower.atlas = Stage.ICONS
+	flower.region = Rect2(256, 0, 128, 128)
+	flower.filter_clip = true
+	var star := GameArt.object_texture(GameArt.STAR)
 	for i in range(player_count):
-		var rect := Rect2(views[i].position.x, safe_top, views[i].size.x, 58)
-		box(hud, rect, Color(1, 0.99, 0.95, 0.93), Color("fff7df"), 20)
-		star_labels.append(label(hud, "★ 0", Rect2(rect.position + Vector2(8, 5), Vector2(78, 42)), 19, Color("a06a20")))
-		height_labels.append(label(hud, "", Rect2(rect.position + Vector2(85, 4), Vector2(maxf(90, rect.size.x - 95), 42)), 16))
-		var bar_width := rect.size.x - 40
-		box(hud, Rect2(rect.position + Vector2(20, 50), Vector2(bar_width, 5)), Color(0.09, 0.27, 0.27, 0.13), Color.TRANSPARENT, 3)
-		var progress_fill := box(hud, Rect2(rect.position + Vector2(20, 50), Vector2(1, 5)), [BLUE, ORANGE, Color("4a9c62"), Color("9968b4")][i], Color.TRANSPARENT, 3)
-		progress_bars.append({"fill": progress_fill, "width": bar_width})
+		var origin := Vector2(views[i].position.x, safe_top)
+		var width: float = views[i].size.x
+		var color: Color = RACER_COLORS[i]
+		if not split:
+			width = minf(560.0, canvas_size.x - pause_size - 38)
+			origin.x = (canvas_size.x - width - pause_size - 10) * 0.5
+			pause_rect.position.x = origin.x + width + 10
+			box(hud, Rect2(origin, Vector2(width, pause_size)), Color("123d50f5"), Color.TRANSPARENT, 16)
+		var h := 44.0 if split else pause_size - 8
+		var right := width - (pause_size + 5 if split and i == player_count - 1 else 0.0)
+		var center_y := h * 0.5
+		var score_x := 6.0 if split else 12.0
+		if model.endless:
+			star_labels.append(label(hud, "ارتفاع %d" % model.endless_score, Rect2(origin, Vector2(width * 0.5, h)), 21, MENU_GOLD))
+			height_labels.append(label(hud, "الأفضل %d" % endless_best, Rect2(origin + Vector2(width * 0.5, 0), Vector2(width * 0.5, h)), 18, MENU_CREAM))
+		else:
+			score_icon(star, Rect2(origin + Vector2(score_x, center_y - 13), Vector2(26, 26)))
+			star_labels.append(label(hud, "0", Rect2(origin + Vector2(score_x + 31, 0), Vector2(44, h)), 20, MENU_GOLD, HORIZONTAL_ALIGNMENT_LEFT))
+			height_labels.append(label(hud, "0%", Rect2(origin + Vector2(score_x + 75, 0), Vector2(right - score_x - 153, h)), 18, MENU_CREAM))
+			score_icon(flower, Rect2(origin + Vector2(right - 87, center_y - 24), Vector2(47, 47)))
+			secret_labels.append(label(hud, "0/3", Rect2(origin + Vector2(right - 48, 0), Vector2(43, h)), 17, MENU_CREAM, HORIZONTAL_ALIGNMENT_LEFT))
+		var inset := 0.0 if split else 18.0
+		var bar_width := width - 2.0 * inset
+		var start := origin + Vector2(inset, 47 if split else h - 2)
+		box(hud, Rect2(start, Vector2(bar_width, 5)), Color("ffffff42"), Color.TRANSPARENT, 3)
+		var fill := box(hud, Rect2(start, Vector2(1, 5)), MENU_GOLD, Color.TRANSPARENT, 3)
+		progress_bars.append({"fill": fill, "width": bar_width})
 		if player_count > 1:
-			var player_tag := label(hud, "اللاعب %d" % (i + 1), Rect2(rect.position.x, rect.position.y + 64, rect.size.x * 0.48, 24), 16, Color("fff7dc"))
-			player_tag.add_theme_color_override("font_outline_color", [BLUE, ORANGE, Color("267342"), Color("8050a2")][i].darkened(0.45))
-			player_tag.add_theme_constant_override("outline_size", 4)
-			var item_icon := TextureRect.new()
-			item_icon.position = Vector2(rect.position.x + rect.size.x * 0.54, rect.position.y + 62)
-			item_icon.size = Vector2(30, 30)
-			item_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-			item_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-			item_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-			item_icon.visible = false
-			hud.add_child(item_icon)
-			item_icons.append(item_icon)
-			var item_label := label(hud, "", Rect2(rect.position.x + rect.size.x * 0.63, rect.position.y + 64, rect.size.x * 0.34, 24), 15, Color("fff7dc"))
-			item_label.add_theme_color_override("font_outline_color", Color("3d4f48"))
-			item_label.add_theme_constant_override("outline_size", 4)
-			item_label.visible = surprise_mode
-			item_labels.append(item_label)
-	var pause_btn := button(hud, "Ⅱ", Rect2(canvas_size.x - 60, safe_top + 5, 47, 48), pause_race)
+			box(hud, Rect2(origin + Vector2(0, 56), Vector2(100, 26)), color, Color.TRANSPARENT, 9)
+			label(hud, "اللاعب %d" % (i + 1), Rect2(origin + Vector2(0, 55), Vector2(100, 26)), 16, Color.WHITE)
+			var icon := score_icon(null, Rect2(origin + Vector2(width - 148, 54), Vector2(28, 28)))
+			icon.hide()
+			item_icons.append(icon)
+			var item := label(hud, "", Rect2(origin + Vector2(width - 114, 54), Vector2(114, 28)), 15, MENU_CREAM, HORIZONTAL_ALIGNMENT_LEFT)
+			item.visible = surprise_mode
+			item_labels.append(item)
+	var pause_btn := button(hud, "", pause_rect, pause_race, true)
+	pause_btn.name = "PauseRace"
+	pause_btn.accessibility_name = "إيقاف مؤقت"
 	pause_btn.focus_mode = Control.FOCUS_NONE
-	clock_label = label(hud, "", Rect2(canvas_size.x / 2 - 40, safe_top + 64, 80, 30), 16)
-	clock_label.visible = tv and player_count > 1
-	perf_label = label(hud, "", Rect2(5, canvas_size.y - safe_bottom - 18 if tv else safe_top + 70, canvas_size.x - 10, 18 if tv else 30), 12, Color("fff8dd") if tv else INK)
+	for offset in [-6, 6]:
+		box(pause_btn, Rect2(pause_size / 2 + offset - 3, (pause_size - 22) / 2, 6, 22), MENU_TEAL, Color.TRANSPARENT, 3)
+	clock_label = label(hud, "00:00", Rect2(canvas_size.x / 2 - 40, canvas_size.y - 36, 80, 32), 17, MENU_CREAM)
+	clock_label.visible = split
+	perf_label = label(hud, "", Rect2(5, canvas_size.y - safe_bottom - 18 if tv else safe_top + 70, canvas_size.x * 0.43 if split else canvas_size.x - 10, 28 if tv else 30), 12, Color("fff8dd") if tv else INK)
 	if tv:
 		perf_label.add_theme_color_override("font_outline_color", INK)
 		perf_label.add_theme_constant_override("outline_size", 2)
@@ -722,14 +774,14 @@ func build_hud() -> void:
 	if not tv:
 		var has_touch_action := mobile and surprise_mode and player_count > 1
 		var guide_width := canvas_size.x - (136 if has_touch_action else 40)
-		guide_panel = box(hud, Rect2(20, canvas_size.y - safe_bottom - 40, guide_width, 34), Color(1, 0.98, 0.92, 0.90), Color.TRANSPARENT, 14)
-		guide_label = label(hud, ("أمِل الهاتف أو اسحب • الأسهم الذهبية: طريق أسرع" if tilt_enabled and mobile else "اسحب للتحرّك • الأسهم الذهبية: طريق أسرع"), Rect2(25, canvas_size.y - safe_bottom - 40, guide_width - 10, 34), 15)
+		guide_panel = box(hud, Rect2(20, canvas_size.y - safe_bottom - 40, guide_width, 34), Color("103b4aea"), Color.TRANSPARENT, 14)
+		guide_label = label(hud, ("أمِل الهاتف أو اسحب • الأسهم الذهبية: طريق أسرع" if tilt_enabled and mobile else "اسحب للتحرّك • الأسهم الذهبية: طريق أسرع"), Rect2(25, canvas_size.y - safe_bottom - 40, guide_width - 10, 34), 15, MENU_CREAM)
 		if has_touch_action:
 			touch_item_button = button(hud, "أداة", Rect2(canvas_size.x - 106, canvas_size.y - safe_bottom - 78, 86, 76), use_touch_item, true)
 			touch_item_button.add_theme_font_size_override("font_size", 17)
 			touch_item_button.expand_icon = true
 			touch_item_button.disabled = true
-	hud.visible = state in ["countdown", "racing", "paused", "finish"]
+	hud_time = 0.1
 
 func start_race() -> void:
 	menu_art = null; world_art = null
@@ -777,11 +829,13 @@ func _physics_process(dt: float) -> void:
 		save_timer += dt
 		if save_timer > 5: save_timer = 0; save_journey()
 	hud_time += dt
-	if hud.visible and hud_time >= 0.1:
+	if hud.visible and state in ["countdown", "racing"] and hud_time >= 0.1:
 		hud_time = 0.0
 		for i in range(player_count):
-			star_labels[i].text = "∞" if model.endless else "★ %d" % model.players[i].stars
-			height_labels[i].text = "ارتفاع %d • الأفضل %d" % [model.endless_score, endless_best] if model.endless else "%d%%   ❀ %d/3" % [roundi(model.progress(i) * 100), model.players[i].secrets.size()]
+			star_labels[i].text = "ارتفاع %d" % model.endless_score if model.endless else str(model.players[i].stars)
+			if not model.endless:
+				height_labels[i].text = "%d%%" % roundi(model.progress(i) * 100)
+				secret_labels[i].text = "%d/3" % model.players[i].secrets.size()
 			progress_bars[i].fill.size.x = maxf(1.0, progress_bars[i].width * (fmod(float(model.endless_score), 2000.0) / 2000.0 if model.endless else model.progress(i)))
 			if surprise_mode and i < item_labels.size():
 				var held_item := int(model.players[i].inventory)
@@ -795,7 +849,7 @@ func _physics_process(dt: float) -> void:
 			touch_item_button.icon = item_textures[touch_item] if touch_item >= 0 else null
 		if model.cooperative:
 			for i in range(player_count):
-				if model.players[i].finish >= 0: height_labels[i].text = "بانتظار رفيقك ♥"
+				if model.players[i].finish >= 0: height_labels[i].text = "وصلت"
 		if not tv and is_instance_valid(guide_label):
 			var p: Dictionary = model.players[0]
 			var abilities := ""
@@ -805,15 +859,18 @@ func _physics_process(dt: float) -> void:
 			var hint_window: bool = model.elapsed < 8.0 or fmod(model.elapsed, 18.0) < 4.0
 			guide_label.visible = abilities != "" or hint_window
 			if is_instance_valid(guide_panel): guide_panel.visible = guide_label.visible
-			guide_label.text = "سقوط واحد ينهي المحاولة • ارتفاعك هو نقاطك" if model.endless else (abilities if abilities != "" else ("بنفسجي: سقوط مباشر • أخضر: بديل آمن" if not model.endless and int(model.elapsed / 18.0) % 2 == 1 else ("أمِل الهاتف أو اسحب • الأسهم الذهبية: طريق أسرع" if tilt_enabled and mobile else "اسحب للتحرّك • الأسهم الذهبية: طريق أسرع")))
+			guide_label.text = "سقوط واحد ينهي المحاولة • ارتفاعك هو نقاطك" if model.endless else (abilities if abilities != "" else ("السهم الأحمر يدلّ على أرضية تنهار فورًا" if not model.endless and int(model.elapsed / 18.0) % 2 == 1 else ("أمِل الهاتف أو اسحب • الأسهم الذهبية: طريق أسرع" if tilt_enabled and mobile else "اسحب للتحرّك • الأسهم الذهبية: طريق أسرع")))
 		var seconds := int(model.elapsed / pace.rate())
 		clock_label.text = "%02d:%02d" % [seconds / 60, seconds % 60]
 
+func interpolating_race() -> bool:
+	return pace.selection != 1 and pace.course == model and (state == "racing" or (state == "paused" and resume_state == "racing"))
+
 func visual_position(index: int) -> Vector2:
-	return pace.position(index) if state == "racing" and pace.course == model and pace.selection != 1 else model.players[index].p
+	return pace.position(index) if interpolating_race() else model.players[index].p
 
 func visual_camera(index: int) -> float:
-	return pace.camera(index) if state == "racing" and pace.course == model and pace.selection != 1 else model.players[index].camera
+	return pace.camera(index) if interpolating_race() else model.players[index].camera
 
 func handle_game_events(events: Array[Dictionary]) -> void:
 	for event in events:
@@ -844,8 +901,11 @@ func handle_game_events(events: Array[Dictionary]) -> void:
 			"item_used":
 				stages[event.player].item_effect(event.item)
 				play_sound("power")
-			"spring": play_sound("go")
+			"spring":
+				stages[event.player].impact(true)
+				play_sound("go")
 			"bounce":
+				stages[event.player].impact(false)
 				if event.player == 0: play_sound("bounce" + str(model.world))
 
 func use_touch_item() -> void:
@@ -1293,8 +1353,17 @@ func _process(dt: float) -> void:
 	total_time += dt
 	if is_instance_valid(illustration) and not low_detail:
 		help_time += dt
-		illustration.rotation = sin(help_time * 2) * 0.025
-		if state == "tutorial": illustration.position = menu_rect.position + Vector2(menu_rect.size.x / 2 + sin(help_time * 1.8) * 70, 230 - absf(sin(help_time * 2.4)) * 45)
+		if state in ["lobby", "tutorial"]:
+			# A short demonstration uses the same poses as a real jump.
+			var phase := fmod(help_time, 2.8 if state == "lobby" else 1.65)
+			var t := clampf((phase - 0.45) / 0.94, 0, 1)
+			var frame := 0
+			if t > 0 and t < 1: frame = Wardrobe.jump_frame((t * 2 - 1) * Model.JUMP, 0)
+			elif phase >= 0.34 and phase < 1.51: frame = 7
+			if illustration.get_meta("frame") != frame: Wardrobe.pose(illustration, frame)
+			var rest: Vector2 = illustration.get_meta("rest")
+			var arc := 4.0 * t * (1.0 - t) * (54 if state == "tutorial" else 24)
+			illustration.position = rest - Vector2(0, arc) + Wardrobe.airborne_offset(costume, frame, false) * illustration.scale
 	if showing_perf or smoke:
 		frame_times.append(dt * 1000)
 		if frame_times.size() > 180: frame_times.pop_front()
@@ -1330,6 +1399,7 @@ func capture_lobby() -> void:
 
 func _draw() -> void:
 	if state in ["lobby", "setup"]:
+		scenery = null
 		var art := get_menu_art()
 		var ratio := maxf(canvas_size.x / art.get_width(), canvas_size.y / art.get_height())
 		var size := art.get_size() * ratio
@@ -1339,14 +1409,35 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2.ZERO, canvas_size), Color("bfe9ef"))
 		draw_rect(Rect2(0, canvas_size.y - 16, canvas_size.x, 16), Color("3c9e8f"))
 		return
-	if state in ["racing", "countdown", "paused", "finish"] and model.world > 0:
-		var texture: Texture2D = Stage.EXTRA_BG if model.world >= 3 else Stage.WORLD_BG
-		var panel: int = model.world - (3 if model.world >= 3 else 1)
-		draw_texture_rect_region(texture, Rect2(Vector2.ZERO, canvas_size), Rect2(panel * texture.get_width() / 2.0, 0, texture.get_width() / 2.0, texture.get_height()))
-		return
-	var ratio := maxf(canvas_size.x / BACKGROUND.get_width(), canvas_size.y / BACKGROUND.get_height())
-	var size := BACKGROUND.get_size() * ratio
-	draw_texture_rect(BACKGROUND, Rect2((canvas_size - size) / 2, size), false)
+	# Paint once, in the cached parent canvas. Lanes share a single texture
+	# and each crops its own view without a second full-screen image below it.
+	var world: int = model.world
+	scenery = load(SCENERY[(world + 1) / 2])
+	var source := Rect2(Vector2.ZERO, scenery.get_size())
+	if world > 0:
+		source.size.x *= 0.5
+		if world % 2 == 0: source.position.x = source.size.x
+	source = source.grow(-2.0)
+	if multiplayer_rendering():
+		# Draw just the rails and header/footer around the opaque lane art.
+		var rail: Color = SKY[world].darkened(0.54)
+		var lane: Rect2 = views[0].get_rect()
+		draw_rect(Rect2(0, 0, canvas_size.x, lane.position.y), rail)
+		draw_rect(Rect2(0, lane.end.y, canvas_size.x, canvas_size.y - lane.end.y), rail)
+		draw_rect(Rect2(0, lane.position.y, lane.position.x, lane.size.y), rail)
+		for i in range(player_count):
+			lane = views[i].get_rect()
+			draw_rect(Rect2(lane.end.x, lane.position.y, 12, lane.size.y), rail)
+			draw_landscape(lane, source, world)
+	else:
+		draw_landscape(Rect2(Vector2.ZERO, canvas_size), source, world)
+
+func draw_landscape(area: Rect2, source: Rect2, world: int) -> void:
+	var extent := area.size / maxf(area.size.x / source.size.x, area.size.y / source.size.y)
+	# Keep each world's focal point (balloon/castle/lantern) near the margins.
+	var align_x: float = [0.48, 0.18, 0.84, 0.22, 0.5][world]
+	var origin := source.position + (source.size - extent) * Vector2(align_x, 0.51)
+	draw_texture_rect_region(scenery, area, Rect2(origin, extent))
 
 func move_drag(dx: float) -> void:
 	drag_target = clampf(drag_target + dx * CONTROL_GAINS[drag_sensitivity] / maxf(0.01, stages[0].scale.x), 24, Model.WIDTH - 24)
@@ -1443,7 +1534,7 @@ func show_tv_lobby() -> void:
 	menu_title("مغامرات آدم", Rect2(70, 54, 550, 120), 88)
 	label(modal, "اختر مغامرتك، واصعد إلى القمة", Rect2(86, 172, 518, 42), 25, MENU_TEAL)
 	menu_landing(Vector2(201, 598), 300)
-	portrait(modal, costume, Vector2(351, 407), 380, 2)
+	illustration = portrait(modal, costume, Vector2(351, 437), 320)
 	menu_action("لاعب واحد", "مغامرة المراحل أو الصعود اللانهائي", Rect2(704, 191, 490, 112), func(): enter_play_setup(1), 0, true).grab_focus()
 	menu_action("لاعبان", "٢ إلى ٤ لاعبين • سباق أو تعاون", Rect2(704, 326, 490, 112), func(): enter_play_setup(2), 6)
 	button(modal, "الإعدادات", Rect2(704, 475, 238, 66), func(): settings_return = "lobby"; show_settings())

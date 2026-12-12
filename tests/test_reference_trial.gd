@@ -69,7 +69,7 @@ func _initialize():
 		var unchanged = Model.new(false, 1, chapter, 1)
 		check(unchanged.gravity == m.gravity and unchanged.jump_speed == m.jump_speed and unchanged.actor_height == m.actor_height, "All adventure stages share the approved physics and size")
 	var endless = Model.new(false, 1, 0, 1, true)
-	check(endless.gravity == Model.GRAVITY and endless.jump_speed == Model.JUMP and endless.actor_height == 138.0, "Endless tuning remains independent")
+	check(endless.gravity == Model.GRAVITY and endless.jump_speed == Model.JUMP and endless.actor_height == m.actor_height and endless.landing_half_width == m.landing_half_width, "Endless shares the approved jump, body size and landing width")
 	# Older adventure saves resume safely without a new rescue penalty.
 	m.players[0].highest = 11; m.players[0].checkpoint = 8; m.players[0].rescues = 2
 	var data: Dictionary = m.snapshot(); data.version = 8; data.course_steps = 52

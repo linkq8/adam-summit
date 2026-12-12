@@ -37,6 +37,10 @@ const ITEM_SPRING := 3
 const ITEM_INVISIBLE := 4
 
 var platforms: Array[Dictionary] = []
+# All main rows are sorted by increasing altitude. Side ledges may differ
+# in height, so include their maximum offset on either side of a query.
+var row_depths := PackedFloat64Array()
+var branch_margin := 0.0
 var players: Array[Dictionary] = []
 var elapsed := 0.0
 var easy := true
@@ -73,7 +77,7 @@ func _init(assisted: bool = true, count: int = 2, chapter: int = 0, challenge: i
 			platforms.append(_endless_platform(step_index, START_Y if step_index == 0 else float(platforms[-1].y)))
 	else:
 		_build_adventure_platforms()
-	_configure_spring_profiles()
+	_index_platforms()
 	for i in range(player_count):
 		players.append({
 			"p": Vector2(CENTER, START_Y), "v": Vector2.ZERO,
@@ -257,13 +261,17 @@ func _configure_field_stage() -> void:
 			if checkpoint or i == course_steps: _clear_platform_hazards(plat)
 		platforms.append(plat)
 
-func _configure_spring_profiles() -> void:
-	for from_index in range(platforms.size() - 1):
-		var profile := spring_profile(from_index)
-		platforms[from_index]["spring_target"] = profile.target
-		platforms[from_index]["spring_scale"] = profile.scale
-		platforms[from_index]["spring_target_x"] = profile.target_x
-		platforms[from_index]["spring_target_y"] = profile.target_y
+func _index_platforms() -> void:
+	row_depths.resize(platforms.size())
+	branch_margin = 0.0
+	for i in range(platforms.size()):
+		var plat: Dictionary = platforms[i]
+		row_depths[i] = -float(plat.y)
+		if plat.has("branch_y"):
+			branch_margin = maxf(branch_margin, absf(plat.branch_y - plat.y))
+		# Only permanent springs need a guide. Item launches always compute
+		# their own profile at contact using the actual takeoff position.
+		if plat.spring: plat.spring_target_x = spring_profile(i).target_x
 
 func spring_profile(from_index: int, launch_y: float = INF, launch_x: float = INF) -> Dictionary:
 	var start := clampi(from_index, 0, platforms.size() - 2)
@@ -375,7 +383,7 @@ func _extend_endless() -> void:
 		if int(old_id) >= 16:
 			shifted[int(old_id) - 16] = true
 	p.branch_hits = shifted
-	_configure_spring_profiles()
+	_index_platforms()
 
 func _tick_effects(p: Dictionary, dt: float) -> void:
 	for key in ["invulnerable", "shield", "magnet", "stun", "ink", "invisible", "attack_immunity", "landing_flash"]:
@@ -402,7 +410,10 @@ func _hold_on_platform(index: int, dt: float, events: Array[Dictionary]) -> void
 
 func _land_player(index: int, previous: Vector2, dt: float, events: Array[Dictionary]) -> void:
 	var p: Dictionary = players[index]
-	for j in range(platforms.size() - 1, -1, -1):
+	# Include both endpoints and the same tolerance as the narrow phase.
+	var first := row_depths.bsearch(-p.p.y - branch_margin)
+	var end := row_depths.bsearch(-previous.y + branch_margin + 0.01, false)
+	for j in range(end - 1, first - 1, -1):
 		var plat: Dictionary = platforms[j]
 		var branch_y: float = float(plat.get("branch_y", plat.y))
 		var branch_crossed: bool = plat.has("branch_x") and previous.y <= branch_y + 0.01 and p.p.y >= branch_y

@@ -1,7 +1,6 @@
 shader_type canvas_item;
 render_mode unshaded;
 uniform int pack_palette = 0;
-uniform bool teal_pack = false;
 varying vec4 tint;
 void vertex() { tint = COLOR; }
 void fragment() {
