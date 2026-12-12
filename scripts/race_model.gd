@@ -30,6 +30,14 @@ const FIRST_STAGE_FRAGILE := [6, 12, 18, 28, 34, 42, 47]
 const FIRST_STAGE_MUD := [21, 36]
 const FIRST_STAGE_EXTRA_ROUTES := [4, 15, 23, 32, 41, 49]
 const FIRST_STAGE_DROP := [12, 28, 42]
+enum Trail { NONE, BOOTS, CROWN, PUFF, STORM }
+enum Weather { REST, WARNING, FLASH }
+const BOOT_TIME := 4.0
+const CROWN_TIME := 6.0
+const BOOT_SPEED := SPEED * 1.25
+const ADVENTURE_POWERS := [12, 58, 96]
+const ADVENTURE_SECRETS := [22, 62, 103]
+const ADVENTURE_BOXES := [19, 43, 73, 101]
 const ITEM_SHIELD := 0
 const ITEM_INK := 1
 const ITEM_STICKY := 2
@@ -77,6 +85,7 @@ func _init(assisted: bool = true, count: int = 2, chapter: int = 0, challenge: i
 			platforms.append(_endless_platform(step_index, START_Y if step_index == 0 else float(platforms[-1].y)))
 	else:
 		_build_adventure_platforms()
+		_place_trails()
 	_index_platforms()
 	for i in range(player_count):
 		players.append({
@@ -88,7 +97,8 @@ func _init(assisted: bool = true, count: int = 2, chapter: int = 0, challenge: i
 			"camera": 0.0, "finish": -1.0, "face": 1.0,
 			"invulnerable": 0.0, "attack_immunity": 0.0,
 			"rescues": 0, "squash": 0.0, "stun": 0.0, "trail": [],
-			"hold": 0.0, "hold_platform": -1, "pending_jump_scale": 1.0, "pending_jump_target": -1, "pending_jump_target_x": CENTER,
+			"boots": 0.0, "crown": 0.0, "extra_stars": 0, "trail_taken": {},
+			"hold_branch": false, "hold": 0.0, "hold_platform": -1, "pending_jump_scale": 1.0, "pending_jump_target": -1, "pending_jump_target_x": CENTER,
 			"hold_kind": "", "pending_delay": 0.0, "pending_kind": "", "boost_jumps": 0,
 			"launch_target": -1, "launch_target_x": CENTER,
 			"ink": 0.0, "invisible": 0.0, "landing_flash": 0.0,
@@ -145,7 +155,64 @@ func _endless_platform(absolute_index: int, previous_y: float) -> Dictionary:
 			plat.branch_w = 82.0 - tier * 10.0
 			plat.branch_durability = 0
 			plat.branch_safe = true
+	# Endless is scored purely by height. Keep the boots, omit score bonuses.
+	if not plat.moving and not plat.mud and plat.durability == 0:
+		if absolute_index % 14 == 3:
+			plat.trail_kind = Trail.BOOTS
+		elif absolute_index >= 18 and plat.has("branch_x") and absolute_index % 9 == 0:
+			plat.trail_kind = Trail.STORM if absolute_index % 18 == 0 else Trail.PUFF
 	return plat
+
+func _place_trails() -> void:
+	# Place the harder-to-fit hazards first. Preserve the seeded geometry and
+	# keep the full alternative landing, with no moving or breakable surface.
+	var available: Array[int] = []
+	var bypass: Array[int] = []
+	for i in range(3, course_steps - 3):
+		var row := platforms[i]
+		if row.moving or row.checkpoint or row.spring or row.mud or row.sticky or row.orb or row.enemy or row.durability > 0:
+			continue
+		if i in ADVENTURE_POWERS or i in ADVENTURE_BOXES or i in ADVENTURE_SECRETS: continue
+		available.append(i)
+		if i >= (25 if easy else 18) and row.get("branch_safe", false):
+			bypass.append(i)
+	var occupied: Array[int] = []
+	for i in range(5):
+		var row_id := _nearest_free(bypass, 26 + 20 * i, occupied)
+		if row_id < 0: break
+		platforms[row_id].trail_kind = Trail.PUFF if (level + i) % 2 == 0 else Trail.STORM
+		occupied.append(row_id)
+	for target in [3, 13, 35, 55, 75, 95, 114]:
+		var row_id := _nearest_free(available, target, occupied)
+		if row_id < 0: break
+		platforms[row_id].trail_kind = Trail.BOOTS if target in [3, 35, 75, 114] else Trail.CROWN
+		occupied.append(row_id)
+
+func _nearest_free(rows: Array[int], target: int, occupied: Array[int]) -> int:
+	var best := -1
+	var distance := course_steps
+	for i in rows:
+		if absi(i - target) >= distance: continue
+		var clear := true
+		for other in occupied:
+			if absi(i - other) < 4:
+				clear = false
+				break
+		if clear:
+			best = i
+			distance = absi(i - target)
+	return best
+
+func puff_x(row: int, time: float) -> float:
+	var plat := platforms[row]
+	return plat.x + sin(time * (2.1 + difficulty * 0.45) + row + endless_base) * (plat.w * 0.5 - 23.0)
+
+func weather(row: int, time: float) -> int:
+	var phase := fposmod(time + (row + endless_base) * 0.53, 3.2)
+	var start := 2.5 - 0.16 * difficulty
+	if phase >= start: return Weather.FLASH
+	if phase >= start - 0.65: return Weather.WARNING
+	return Weather.REST
 
 func _clear_platform_hazards(plat: Dictionary) -> void:
 	plat.durability = 0
@@ -262,16 +329,37 @@ func _configure_field_stage() -> void:
 		platforms.append(plat)
 
 func _index_platforms() -> void:
+	if not endless:
+		for i in range(ADVENTURE_POWERS.size()): platforms[ADVENTURE_POWERS[i]].power_id = i
+		for i in range(ADVENTURE_SECRETS.size()): platforms[ADVENTURE_SECRETS[i]].secret_id = i
+		for i in range(ADVENTURE_BOXES.size()): platforms[ADVENTURE_BOXES[i]].box_id = i
 	row_depths.resize(platforms.size())
 	branch_margin = 0.0
 	for i in range(platforms.size()):
 		var plat: Dictionary = platforms[i]
 		row_depths[i] = -float(plat.y)
 		if plat.has("branch_y"):
+			if not endless: plat.bonus_at = _bonus_position(i, plat)
 			branch_margin = maxf(branch_margin, absf(plat.branch_y - plat.y))
 		# Only permanent springs need a guide. Item launches always compute
 		# their own profile at contact using the actual takeoff position.
 		if plat.spring: plat.spring_target_x = spring_profile(i).target_x
+
+func _bonus_position(i: int, row: Dictionary) -> Vector2:
+	# A high side path can come very close to the next main ledge.
+	# Place its badge just outside the lip when there is no vertical room.
+	var above := platforms[i + 1]
+	var x: float = row.branch_x
+	var y: float = row.branch_y - 31
+	var half: float = above.w * 0.5 + above.get("move_amplitude", 0.0) + 18.0
+	if y - above.y < 34 and absf(x - above.x) < half:
+		var edge: float = above.x + (half if x >= above.x else -half)
+		x = clampf(edge, maxf(26.0, x - 46), minf(WIDTH - 26, x + 46))
+		if absf(x - above.x) < half:
+			# Keep the collectible centered and visible over the two lips.
+			x = row.branch_x
+			y = row.branch_y - 25
+	return Vector2(x, y)
 
 func spring_profile(from_index: int, launch_y: float = INF, launch_x: float = INF) -> Dictionary:
 	var start := clampi(from_index, 0, platforms.size() - 2)
@@ -349,7 +437,8 @@ func step(dt: float, directions) -> Array[Dictionary]:
 			_update_camera_or_rescue(index, dt, events)
 			continue
 		if p.stun <= 0:
-			p.v.x = move_toward(p.v.x, direction * SPEED, dt * 2100)
+			var fast: bool = p.boots > 0
+			p.v.x = move_toward(p.v.x, direction * (BOOT_SPEED if fast else SPEED), dt * (3100 if fast else 2100))
 		var previous: Vector2 = p.p
 		p.v.y += gravity * dt
 		p.p += p.v * dt
@@ -358,8 +447,7 @@ func step(dt: float, directions) -> Array[Dictionary]:
 			endless_score = maxi(endless_score, roundi(START_Y - p.p.y))
 		if p.v.y >= 0:
 			_land_player(index, previous, dt, events)
-		if not endless:
-			_collect_stage_objects(index, events)
+		if not ended: _collect_stage_objects(index, events)
 		_update_camera_or_rescue(index, dt, events)
 	return events
 
@@ -378,15 +466,16 @@ func _extend_endless() -> void:
 	for key in ["highest", "landed", "checkpoint", "hold_platform", "launch_target", "pending_jump_target"]:
 		if int(p[key]) >= 0:
 			p[key] = maxi(0, int(p[key]) - 16)
-	var shifted := {}
-	for old_id in p.branch_hits.keys():
-		if int(old_id) >= 16:
-			shifted[int(old_id) - 16] = true
-	p.branch_hits = shifted
+	for field in ["branch_hits", "trail_taken"]:
+		var shifted := {}
+		for old_id in p[field]:
+			if int(old_id) >= 16:
+				shifted[int(old_id) - 16] = true
+		p[field] = shifted
 	_index_platforms()
 
 func _tick_effects(p: Dictionary, dt: float) -> void:
-	for key in ["invulnerable", "shield", "magnet", "stun", "ink", "invisible", "attack_immunity", "landing_flash"]:
+	for key in ["invulnerable", "shield", "magnet", "stun", "ink", "invisible", "attack_immunity", "landing_flash", "boots", "crown"]:
 		p[key] = maxf(0.0, float(p[key]) - dt)
 	p.squash = maxf(0.0, p.squash - dt * 6.0)
 
@@ -394,8 +483,11 @@ func _hold_on_platform(index: int, dt: float, events: Array[Dictionary]) -> void
 	var p: Dictionary = players[index]
 	var platform_id: int = clampi(int(p.hold_platform), 0, course_steps)
 	p.hold = maxf(0.0, p.hold - dt)
-	p.p.y = platforms[platform_id].y
-	p.p.x = clampf(p.p.x, platform_x(platform_id) - platforms[platform_id].w * 0.5, platform_x(platform_id) + platforms[platform_id].w * 0.5)
+	var row := platforms[platform_id]
+	var x: float = row.branch_x if p.hold_branch else platform_x(platform_id)
+	var half: float = (row.branch_w if p.hold_branch else row.w) * 0.5
+	p.p.y = row.branch_y if p.hold_branch else row.y
+	p.p.x = clampf(p.p.x, x - half, x + half)
 	p.v = Vector2.ZERO
 	if p.hold <= 0:
 		p.v.y = -jump_speed * float(p.pending_jump_scale)
@@ -404,6 +496,7 @@ func _hold_on_platform(index: int, dt: float, events: Array[Dictionary]) -> void
 		p.pending_jump_scale = 1.0
 		p.pending_jump_target = -1
 		p.hold_platform = -1
+		p.hold_branch = false
 		p.hold_kind = ""
 		p.squash = 1.0
 		events.append({"kind": "bounce", "player": index})
@@ -491,7 +584,22 @@ func _land_player(index: int, previous: Vector2, dt: float, events: Array[Dictio
 		if on_main and plat.sticky:
 			if STICKY_DELAY >= landing_delay: delay_kind = "sticky"
 			landing_delay = maxf(landing_delay, STICKY_DELAY)
+		if on_main and p.invulnerable <= 0 and plat.has("trail_kind"):
+			var contact_time := elapsed - dt + main_fraction * dt
+			var puff: bool = plat.trail_kind == Trail.PUFF and absf(main_x - puff_x(j, contact_time)) <= 24.0
+			var flash: bool = plat.trail_kind == Trail.STORM and weather(j, contact_time) == Weather.FLASH
+			if puff or flash:
+				if p.shield > 0:
+					p.shield = 0.0
+					p.invulnerable = 1.4
+					events.append({"kind": "shield_block", "player": index})
+				else:
+					var delay := (0.26 if puff else 0.32) + 0.06 * difficulty
+					if delay > landing_delay:
+						delay_kind = "puff" if puff else "storm"
+						landing_delay = delay
 		if landing_delay > 0:
+			p.hold_branch = on_branch
 			p.hold = landing_delay
 			p.hold_platform = j
 			p.pending_jump_scale = jump_scale
@@ -511,52 +619,78 @@ func _land_player(index: int, previous: Vector2, dt: float, events: Array[Dictio
 
 func _collect_stage_objects(index: int, events: Array[Dictionary]) -> void:
 	var p: Dictionary = players[index]
-	for j in range(maxi(1, p.highest - 3), mini(course_steps + 1, p.highest + 3)):
+	# Query the actual airborne body, not the row of its last bounce. The
+	# lower bound includes secret flowers and the highest raised side route.
+	var body: Vector2 = p.p - Vector2(0, 36)
+	var magnet: bool = p.magnet > 0
+	var first := maxi(1, row_depths.bsearch(-p.p.y - (maxf(164, 115 + branch_margin) if magnet else 110)))
+	var end := mini(course_steps, row_depths.bsearch(-p.p.y + (150 if magnet else 50), false))
+	for j in range(first, end):
 		var plat: Dictionary = platforms[j]
-		if not platform_exists(index, j):
-			continue
-		var star_pos := Vector2(platform_x(j), plat.y - 55)
-		if j < course_steps and not p.collected.has(j) and (p.p - Vector2(0, 36)).distance_to(star_pos) < (145 if p.magnet > 0 else 42):
-			p.collected[j] = true
-			p.stars += 1
-			events.append({"kind": "star", "player": index, "position": star_pos})
-		if plat.enemy and p.invulnerable <= 0:
-			var enemy_pos := Vector2(enemy_x(j), plat.y - 12)
-			if (p.p - Vector2(0, 25)).distance_to(enemy_pos) < 32:
+		var trail: int = plat.get("trail_kind", Trail.NONE)
+		if (trail == Trail.BOOTS or trail == Trail.CROWN) and not p.trail_taken.has(j):
+			var pickup := Vector2(plat.x, plat.y - 36)
+			if body.distance_squared_to(pickup) < 42 * 42:
+				p.trail_taken[j] = true
+				if trail == Trail.BOOTS: p.boots = BOOT_TIME
+				else: p.crown = CROWN_TIME
+				events.append({"kind": "power", "player": index, "position": pickup})
+		if endless: continue
+		if platform_exists(index, j):
+			if not p.collected.has(j):
+				var star_pos := star_position(j)
+				if body.distance_squared_to(star_pos) < (145 * 145 if magnet else 42 * 42):
+					p.collected[j] = true
+					_award_star(index, 1, star_pos, events)
+			if plat.enemy and p.invulnerable <= 0:
+				var enemy_pos := Vector2(enemy_x(j), plat.y - 12)
+				if (p.p - Vector2(0, 25)).distance_squared_to(enemy_pos) < 32 * 32:
+					var blocked := bump(p)
+					events.append({"kind": "shield_block" if blocked else "bump", "player": index})
+			if plat.orb and p.invulnerable <= 0 and (p.p - Vector2(0, 34)).distance_squared_to(orb_position(j)) < 34 * 34:
 				var blocked := bump(p)
 				events.append({"kind": "shield_block" if blocked else "bump", "player": index})
-		if plat.orb and p.invulnerable <= 0:
-			if (p.p - Vector2(0, 34)).distance_to(orb_position(j)) < 34:
-				var blocked := bump(p)
-				events.append({"kind": "shield_block" if blocked else "bump", "player": index})
-	for j in range(maxi(1, p.highest - 3), mini(course_steps, p.highest + 4)):
-		var plat: Dictionary = platforms[j]
 		if plat.has("branch_x") and not p.branch_collected.has(j):
-			var bonus := Vector2(plat.branch_x, float(plat.get("branch_y", plat.y)) - 48)
-			if (p.p - Vector2(0, 36)).distance_to(bonus) < (115 if p.magnet > 0 else 38):
+			var bonus: Vector2 = plat.bonus_at
+			if body.distance_squared_to(bonus) < (115 * 115 if magnet else 38 * 38):
 				p.branch_collected[j] = true
-				p.stars += 3
-				events.append({"kind": "star", "player": index, "position": bonus})
-	for power in range(3):
-		if not p.powers_taken.has(power) and (p.p - Vector2(0, 36)).distance_to(power_position(power)) < 35:
-			p.powers_taken[power] = true
-			grant_power(index, power)
-			if cooperative:
-				for friend in range(player_count):
-					grant_power(friend, power)
-			events.append({"kind": "power", "player": index, "position": power_position(power)})
-	for secret_id in range(3):
-		var pos := secret_position(secret_id)
-		if not p.secrets.has(secret_id) and (p.p - Vector2(0, 36)).distance_to(pos) < 40:
-			p.secrets[secret_id] = true
-			events.append({"kind": "secret", "player": index, "position": pos})
-	if surprise_mode and p.inventory < 0:
-		for box_id in range(BOX_STEPS.size()):
-			if not p.boxes_taken.has(box_id) and (p.p - Vector2(0, 36)).distance_to(box_position(box_id)) < 43:
+				_award_star(index, 3, bonus, events)
+		if plat.has("power_id") and not p.powers_taken.has(plat.power_id):
+			var power: int = plat.power_id
+			var pickup := power_position(power)
+			if body.distance_squared_to(pickup) < 35 * 35:
+				p.powers_taken[power] = true
+				if cooperative:
+					for friend in range(player_count): grant_power(friend, power)
+				else: grant_power(index, power)
+				events.append({"kind": "power", "player": index, "position": pickup})
+		if plat.has("secret_id") and not p.secrets.has(plat.secret_id):
+			var pos := secret_position(plat.secret_id)
+			if body.distance_squared_to(pos) < 40 * 40:
+				p.secrets[plat.secret_id] = true
+				events.append({"kind": "secret", "player": index, "position": pos})
+		if surprise_mode and p.inventory < 0 and plat.has("box_id") and not p.boxes_taken.has(plat.box_id):
+			var box_id: int = plat.box_id
+			var pickup := box_position(box_id)
+			if body.distance_squared_to(pickup) < 43 * 43:
 				p.boxes_taken[box_id] = true
 				p.inventory = _choose_item(index, box_id)
-				events.append({"kind": "battle_box", "player": index, "item": p.inventory, "position": box_position(box_id)})
-				break
+				events.append({"kind": "battle_box", "player": index, "item": p.inventory, "position": pickup})
+
+func star_position(j: int) -> Vector2:
+	var row := platforms[j]
+	var offset := 0.0
+	if row.has("trail_kind") or row.spring or row.get("drop_on_contact", false):
+		offset = 51.0 if row.get("branch_x", CENTER) < row.x else -51.0
+	return Vector2(platform_x(j) + offset, row.y - (55 if row.enemy or row.mud or row.sticky else 34))
+
+func _award_star(index: int, value: int, at: Vector2, events: Array[Dictionary]) -> void:
+	var p := players[index]
+	p.stars += value
+	if p.crown > 0:
+		p.stars += value
+		p.extra_stars += value
+	events.append({"kind": "star", "player": index, "position": at})
 
 func _update_camera_or_rescue(index: int, dt: float, events: Array[Dictionary]) -> void:
 	var p: Dictionary = players[index]
@@ -582,11 +716,11 @@ func orb_position(i: int) -> Vector2:
 	return Vector2(platform_x(i) + sin(elapsed * (0.85 if easy else 1.15) + i) * 92, platforms[i].y - 68)
 
 func power_position(power: int) -> Vector2:
-	var j: int = [12, 58, 96][power] if not endless else POWER_STEPS[power]
+	var j: int = ADVENTURE_POWERS[power] if not endless else POWER_STEPS[power]
 	return Vector2(platform_x(j) + 42, platforms[j].y - 78)
 
 func box_position(box_id: int) -> Vector2:
-	var j: int = [19, 43, 73, 101][box_id] if not endless else BOX_STEPS[box_id]
+	var j: int = ADVENTURE_BOXES[box_id] if not endless else BOX_STEPS[box_id]
 	return Vector2(platform_x(j) - 46, platforms[j].y - 72)
 
 func grant_power(index: int, power: int) -> void:
@@ -704,6 +838,7 @@ func rescue(index: int) -> void:
 	p.invulnerable = 1.8
 	p.hold = 0.0
 	p.hold_platform = -1
+	p.hold_branch = false
 	p.hold_kind = ""
 	p.launch_target = -1
 	p.launch_target_x = platform_x(saved)
@@ -728,7 +863,7 @@ func autopilot(index: int) -> float:
 	return clampf(dx / 35.0, -1.0, 1.0)
 
 func secret_position(id: int) -> Vector2:
-	var step_index: int = [22, 62, 103][id] if not endless else SECRET_STEPS[id]
+	var step_index: int = ADVENTURE_SECRETS[id] if not endless else SECRET_STEPS[id]
 	return Vector2(platform_x(step_index) + (-82 if (id + level) % 2 == 0 else 82), platforms[step_index].y - 105)
 
 func snapshot() -> Dictionary:
@@ -741,6 +876,7 @@ func snapshot() -> Dictionary:
 			"camera": p.camera, "rescues": p.rescues, "face": p.face,
 			"platform_hits": p.platform_hits.duplicate(), "branch_hits": p.branch_hits.keys(),
 			"branch_collected": p.branch_collected.keys(), "powers_taken": p.powers_taken.keys(),
+			"boots": p.boots, "crown": p.crown, "extra_stars": p.extra_stars, "trail_taken": p.trail_taken.keys(),
 			"shield": p.shield, "magnet": p.magnet, "bubble": p.bubble
 		})
 	return data
@@ -755,7 +891,10 @@ static func restore(data: Dictionary):
 	var src: Dictionary = data.players[0]
 	var p: Dictionary = restored.players[0]
 	p.p = Vector2(clampf(float(src.get("x", CENTER)), 24, WIDTH - 24), clampf(float(src.get("y", START_Y)), float(restored.platforms[restored.course_steps].y) - 180, START_Y + 160))
-	p.v = Vector2(clampf(float(src.get("vx", 0)), -SPEED, SPEED), clampf(float(src.get("vy", 0)), -restored.jump_speed * 1.58, 1400))
+	p.boots = clampf(float(src.get("boots", 0)), 0, BOOT_TIME)
+	p.crown = clampf(float(src.get("crown", 0)), 0, CROWN_TIME)
+	var speed_limit := BOOT_SPEED if p.boots > 0 else SPEED
+	p.v = Vector2(clampf(float(src.get("vx", 0)), -speed_limit, speed_limit), clampf(float(src.get("vy", 0)), -restored.jump_speed * 1.58, 1400))
 	for key in ["checkpoint", "highest", "landed"]:
 		p[key] = clampi(int(src.get(key, 0)), 0, restored.course_steps)
 	p.checkpoint = mini(p.checkpoint, p.highest)
@@ -779,6 +918,12 @@ static func restore(data: Dictionary):
 			if (key == "powers_taken" and id >= 0 and id < 3) or (key != "powers_taken" and id >= 0 and id <= restored.course_steps and restored.platforms[id].has("branch_x")):
 				p[key][id] = true
 	p.stars += p.branch_collected.size() * 3
+	for raw in src.get("trail_taken", []):
+		var id := int(raw)
+		if id > 0 and id < restored.course_steps and restored.platforms[id].get("trail_kind") in [Trail.BOOTS, Trail.CROWN]:
+			p.trail_taken[id] = true
+	p.extra_stars = clampi(int(src.get("extra_stars", 0)), 0, p.stars)
+	p.stars += p.extra_stars
 	p.shield = clampf(float(src.get("shield", 0)), 0, 12)
 	p.magnet = clampf(float(src.get("magnet", 0)), 0, 8)
 	p.bubble = bool(src.get("bubble", false))

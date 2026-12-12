@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="640" viewBox="0 0 512 640">
+<defs>
+ <linearGradient id="sun" x2="0" y2="1"><stop stop-color="#fff98c"/><stop offset=".46" stop-color="#ffce24"/><stop offset="1" stop-color="#ff780a"/></linearGradient>
+ <linearGradient id="sea" x2="0" y2="1"><stop stop-color="#9cfff5"/><stop offset=".45" stop-color="#19ecd4"/><stop offset="1" stop-color="#0278bc"/></linearGradient>
+ <linearGradient id="pink" x2="0" y2="1"><stop stop-color="#ffad51"/><stop offset=".48" stop-color="#ff504b"/><stop offset="1" stop-color="#cb164e"/></linearGradient>
+ <linearGradient id="rain" x2="0" y2="1"><stop stop-color="#dca3ff"/><stop offset=".47" stop-color="#9564f7"/><stop offset="1" stop-color="#44218c"/></linearGradient>
+ <radialGradient id="aura"><stop stop-color="white"/><stop offset=".55" stop-color="#fffbc1" stop-opacity=".7"/><stop offset="1" stop-color="#fff883" stop-opacity="0"/></radialGradient>
+ <radialGradient id="glass"><stop stop-color="#11effb" stop-opacity=".04"/><stop offset=".78" stop-color="#1ee9ff" stop-opacity=".14"/><stop offset=".93" stop-color="#47eaff" stop-opacity=".55"/><stop offset="1" stop-color="white"/></radialGradient>
+</defs>
+<g stroke="#15314c" stroke-width="6" stroke-linecap="round" stroke-linejoin="round">
+<!-- Winged shoe -->
+<g>
+ <path fill="url(#sea)" d="M26 82Q43 53 46 23L82 35 75 62Q113 58 117 85L111 101Q91 119 44 105L19 96Z"/>
+ <path fill="white" d="M19 80Q82 106 115 82L116 97Q87 124 14 96Z"/>
+ <path fill="url(#sun)" d="M43 20L88 31 83 47 39 36Z"/>
+ <path fill="white" d="M44 78Q19 86 15 65L26 66Q7 57 7 34Q25 43 44 45T44 78Z"/>
+ <path stroke="#f3ffff" stroke-width="7" d="M59 53L72 57M55 65L66 69"/>
+ <path stroke="#8ad9ff" stroke-width="5" d="M25 53L43 59"/>
+ <path fill="#fff697" stroke="none" d="M105 15L109 29 122 34 108 38 104 51 99 38 88 33 100 29Z"/>
+</g>
+<!-- Crown -->
+<g transform="translate(128)">
+ <path fill="url(#sun)" d="M22 96L10 31 43 54 64 16 85 54 118 31 106 96Z"/>
+ <path fill="#ffaf0c" d="M21 86Q64 79 107 86L104 106Q64 99 24 106Z"/>
+ <circle cx="64" cy="17" r="10" fill="#fff3a2"/><circle cx="14" cy="30" r="8" fill="#fff3a2"/><circle cx="114" cy="30" r="8" fill="#fff3a2"/>
+ <path fill="url(#pink)" stroke-width="4" d="M64 40L81 60 64 79 47 60Z"/>
+ <path stroke="white" stroke-width="5" d="M33 93L49 92M60 59L64 54"/>
+</g>
+<!-- Puffer -->
+<g transform="translate(256)">
+ <path fill="url(#pink)" d="M19 78L6 64 22 54 14 29 40 35 52 10 69 29 92 14 94 39 117 39 108 61 122 75 101 87 111 106 86 104 68 117 43 108 17 114 28 94Z"/>
+ <ellipse fill="#ff7954" stroke="none" cx="64" cy="69" rx="40" ry="34"/>
+ <path fill="#fff9cc" stroke="none" d="M33 88Q65 70 94 88Q70 125 33 88Z"/>
+ <ellipse cx="46" cy="66" rx="6" ry="11" fill="#142644" stroke="none"/><ellipse cx="81" cy="66" rx="6" ry="11" fill="#142644" stroke="none"/>
+ <path d="M36 47L53 55M89 47L74 55M59 90Q64 84 69 90" fill="none"/>
+ <path stroke="#fff0b0" stroke-width="5" d="M31 43L34 42M29 76L34 77M94 77L99 76"/>
+</g>
+<!-- Sleeping weather -->
+<g transform="translate(384)">
+ <path fill="url(#rain)" d="M31 98C1 95 0 54 28 51C40 6 98 16 99 52C129 57 128 98 94 98Z"/>
+ <path fill="none" d="M32 66Q41 77 51 66M79 66Q89 77 97 66M60 78H66"/>
+ <path stroke="#ffdfeb" d="M43 45Q48 35 62 34"/>
+ <path fill="#fff9aa" stroke-width="4" d="M99 6L104 18 118 22 104 28 101 39 95 27 83 23 95 18Z"/>
+</g>
+<!-- Warning -->
+<g transform="translate(0 128)">
+ <path fill="url(#rain)" d="M31 95C1 92 0 51 28 48C40 3 98 13 99 49C129 54 128 95 94 95Z"/>
+ <path stroke="#ffe445" stroke-width="9" d="M14 12L23 26M113 11L105 26"/>
+ <path fill="#ffe030" stroke-width="5" d="M48 35Q63 24 80 35L72 79Q63 85 56 79Z"/>
+ <circle cx="64" cy="98" r="12" fill="#ffef65"/>
+</g>
+<!-- Lightning -->
+<g transform="translate(128 128)">
+ <path fill="url(#pink)" d="M32 83C0 79 0 41 28 39C41 -3 94 5 98 40C127 40 129 81 94 83Z"/>
+ <path d="M29 42L46 52 33 58M97 42L80 52 94 58" stroke="#fff6cf" fill="none" stroke-width="8"/>
+ <path fill="#fff257" stroke-width="5" d="M60 41L81 41 68 67 88 67 47 121 55 86 36 86Z"/>
+</g>
+<!-- Three-star bonus -->
+<g transform="translate(256 128)">
+ <path d="M63 8L80 36 113 42 90 68 95 98 63 83 33 98 38 67 15 42 48 36Z" fill="url(#sun)" stroke-width="8"/>
+ <path d="M20 59L28 75 45 77 32 90 35 107 20 99 7 107 9 90 3 80 14 75ZM106 59L114 75 125 78 120 90 122 107 106 99 93 107 96 90 83 77 99 75Z" fill="#ffe858" stroke-width="5"/>
+ <path d="M53 45L60 36" stroke="#fffbd5" stroke-width="9"/>
+</g>
+<!-- Bubble shield -->
+<g transform="translate(384 128)">
+ <circle cx="64" cy="64" r="60" fill="url(#glass)" stroke="#207eab" stroke-width="1.7"/>
+ <path stroke="white" stroke-width="4" d="M17 46Q22 28 42 20M95 103L103 96"/>
+ <circle fill="white" stroke="none" cx="53" cy="15" r="3"/>
+</g>
+<!-- Edge leaves, feather, snow, bubbles -->
+<g transform="translate(0 256)">
+ <path fill="#bcf270" stroke="#509e6c" d="M17 100Q14 18 117 16Q100 117 17 100Z"/>
+ <path stroke="#fffdb1" d="M8 115L85 45M39 83L38 57M56 70L80 68"/>
+</g>
+<g transform="translate(128 256)">
+ <path fill="#fff8e8" stroke="#b7cdf5" d="M23 95Q16 41 60 23L59 39 74 19Q91 8 117 11Q114 37 104 52L81 61 98 62Q86 96 23 95Z"/>
+ <path stroke="#ebae74" d="M12 111L84 42"/>
+</g>
+<g transform="translate(256 256)" stroke="#ffffff" stroke-width="10" fill="none">
+ <path d="M64 8V120M15 36L113 92M15 92L113 36M45 19L64 35 83 19M45 109L64 93 83 109M16 57L39 50 36 23M112 57L89 50 92 23M16 71L39 78 36 105M112 71L89 78 92 105"/>
+</g>
+<g transform="translate(384 256)" stroke="#fffcf7">
+ <circle cx="49" cy="72" r="42" fill="url(#glass)"/><circle cx="99" cy="26" r="17" fill="url(#glass)"/>
+ <path d="M24 60Q27 53 36 50" stroke-width="9"/>
+</g>
+<g transform="translate(0 384)" stroke="none">
+ <circle cx="64" cy="64" r="63" fill="url(#aura)"/>
+ <path fill="#ffffcb" d="M64 8L75 53 111 64 75 75 64 120 53 75 16 64 53 53Z"/>
+</g>
+<!-- Airborne bee -->
+<g transform="translate(128 384)">
+ <path fill="#efffff" d="M48 57C-18 46 3 -15 53 36L64 51 74 36C124 -15 145 46 81 57Z"/>
+ <ellipse cx="64" cy="72" rx="46" ry="38" fill="url(#sun)"/>
+ <path d="M35 94H93M46 62V71M82 62V71" stroke-width="11"/>
+ <path fill="#fff7c8" stroke="none" d="M30 82L39 82 46 85 30 89ZM98 82L88 82 82 85 98 89Z"/>
+</g>
+<!-- Landing guide -->
+<g transform="translate(256 384)">
+ <ellipse cx="64" cy="81" rx="58" ry="15" fill="#ffcd32" stroke-width="7"/>
+ <ellipse cx="64" cy="79" rx="43" ry="7" fill="#ffffec" stroke="none"/>
+ <path fill="#fff887" d="M35 32L64 47 93 32 93 48 64 65 35 48Z"/>
+</g>
+<!-- Flower -->
+<g transform="translate(384 384)">
+ <path fill="#ff82ab" stroke-width="6" d="M43 35C41 -8 87 -8 85 35C121 12 137 62 100 71C135 105 87 135 65 98C44 135 -3 105 28 71C-9 62 8 12 43 35Z"/>
+ <circle cx="64" cy="63" r="22" fill="url(#sun)" stroke-width="5"/>
+ <path d="M56 58L61 54" stroke="white"/>
+</g>
+<g transform="translate(0 512)">
+ <path fill="url(#sun)" stroke="#663314" stroke-width="6.5" d="M58 12Q64 2 71 12L86 40 114 45Q126 47 118 58L96 79 100 108Q101 121 90 115L64 101 37 114Q25 119 28 107L32 79 10 57Q3 47 15 45L43 40Z"/>
+ <path stroke="#fffbc9" stroke-width="8" fill="none" d="M34 54L50 51 60 32"/>
+</g>
+</g>
+</svg>

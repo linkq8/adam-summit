@@ -47,6 +47,7 @@ var endless_previous_remote := -1
 var preview_outfit := 0
 var preview_pack := 0
 var guide_label: Label
+var effect_labels: Array[Label] = []
 var guide_panel: Panel
 var easy := true
 var low_detail := false
@@ -367,12 +368,18 @@ func button(parent: Node, text: String, rect: Rect2, callback: Callable, primary
 		if kind == "hover": skin.bg_color = Color("e0f3ec") if not primary else Color("ffdb7e")
 		if kind == "pressed": skin.bg_color = Color("b6dfd2") if not primary else Color("edb737")
 		if kind == "disabled": skin.bg_color = Color("cbdeda")
-		skin.set_corner_radius_all(16)
-		skin.corner_radius_top_left = 8; skin.corner_radius_bottom_right = 8
+		skin.set_corner_radius_all(mini(30, int(rect.size.y * 0.42)))
+		skin.set_border_width_all(2)
+		skin.border_width_bottom = 3 if kind == "pressed" else 6
+		skin.border_color = Color("dd7e25") if primary else Color("83c7c9")
+		skin.shadow_size = 3 if kind == "pressed" else 5
+		skin.shadow_offset = Vector2(0, 3)
+		skin.shadow_color = Color("13395659")
 		skin.content_margin_left = 20; skin.content_margin_right = 20
 		skin.content_margin_top = 6; skin.content_margin_bottom = 6
 		if kind == "focus":
-			skin.bg_color = Color("fff1b7")
+			skin.bg_color = Color.TRANSPARENT
+			skin.draw_center = false
 			skin.set_border_width_all(4); skin.border_color = MENU_TEAL
 			skin.expand_margin_left = 3; skin.expand_margin_right = 3
 			skin.expand_margin_top = 3; skin.expand_margin_bottom = 3
@@ -468,9 +475,32 @@ func menu_landing(at: Vector2, width: float) -> void:
 	modal.add_child(ground)
 
 func menu_title(text: String, rect: Rect2, font_size: int = 62) -> void:
-	var title := label(modal, text, rect, font_size, MENU_TEAL)
-	title.add_theme_color_override("font_outline_color", Color("f5fcf9"))
-	title.add_theme_constant_override("outline_size", 4)
+	var home := text == "مغامرات آدم"
+	var title := label(modal, text, rect, font_size, Color("ffdc55") if home else MENU_TEAL)
+	title.add_theme_color_override("font_outline_color", Color("123c54") if home else Color("f5fcf9"))
+	title.add_theme_constant_override("outline_size", 12 if home else 4)
+	if home:
+		title.add_theme_color_override("font_shadow_color", Color("14334b"))
+		title.add_theme_constant_override("shadow_offset_y", 5)
+		title.add_theme_constant_override("shadow_outline_size", 11)
+		for side in [-1, 1]:
+			var flare := rect.get_center() + Vector2(side * (rect.size.x * 0.46), -4)
+			trail_icon(modal, 12, flare - Vector2(24, 24), 48)
+			trail_icon(modal, 12, flare + Vector2(-side * 20 - 10, -38), 20)
+
+func trail_icon(parent: Control, cell: int, pos: Vector2, size: float) -> TextureRect:
+	var atlas := AtlasTexture.new()
+	atlas.atlas = Stage.TRAILS
+	atlas.region = Stage.trail_rect(cell)
+	atlas.filter_clip = true
+	var icon := TextureRect.new()
+	icon.texture = atlas
+	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	icon.position = pos
+	icon.size = Vector2.ONE * size
+	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(icon)
+	return icon
 
 func show_lobby() -> void:
 	setup_active = false
@@ -652,12 +682,20 @@ func show_tutorial(for_start: bool = false) -> void:
 	var r := menu_rect
 	box(modal, r, Color("fff9e9"), Color("f3d080"), 30)
 	label(modal, "نقفز إلى القمّة!", Rect2(r.position + Vector2(20, 30), Vector2(r.size.x - 40, 60)), 32)
-	illustration = portrait(modal, costume, r.position + Vector2(r.size.x / 2, 259), 192)
-	label(modal, "←                    →", Rect2(r.position + Vector2(20, 295), Vector2(r.size.x - 40, 65)), 43, BLUE)
+	illustration = portrait(modal, costume, r.position + Vector2(r.size.x / 2, 226), 163)
+	label(modal, "←                    →", Rect2(r.position + Vector2(20, 199), Vector2(r.size.x - 40, 65)), 43, BLUE)
 	var tv_help := "القفز تلقائي\nحرّك العصا أو أسهم الريموت يمينًا ويسارًا\nالزر الأيمن للاستراحة\nاجمع النجوم وتابع إلى القمّة"
 	if setup_active and player_count > 1 and surprise_mode:
 		tv_help = "القفز تلقائي\nحرّك العصا يمينًا ويسارًا\nافتح الصناديق واستعمل الأداة بالزر السفلي A\nالحبر يظهر كلطخات عشوائية على شاشة المنافس"
-	label(modal, ("صعود لا نهائي للاعب واحد\nتحرّك لتختار الأرضية التالية\nكلما ارتفعت، صغرت الأرضيات\nسقوط واحد ينهي المحاولة" if endless_mode else (tv_help if tv else ("القفز تلقائي\nأمِل الهاتف أو اسحب بإصبعك\nاجمع النجوم… وابحث عن الزهور!\nتجنّب الأرضيات ذات السهم الأحمر" if tilt_enabled else "القفز تلقائي\nاسحب بإصبعك يمينًا ويسارًا\nاجمع النجوم… وابحث عن الزهور!\nتجنّب الأرضيات ذات السهم الأحمر"))), Rect2(r.position + Vector2(15, 372), Vector2(r.size.x - 30, 130)), 22)
+	label(modal, ("صعود لا نهائي للاعب واحد\nتحرّك لتختار الأرضية التالية\nكلما ارتفعت، صغرت الأرضيات\nسقوط واحد ينهي المحاولة" if endless_mode else (tv_help if tv else ("القفز تلقائي\nأمِل الهاتف أو اسحب بإصبعك\nاجمع النجوم… وابحث عن الزهور!\nتجنّب الأرضيات ذات السهم الأحمر" if tilt_enabled else "القفز تلقائي\nاسحب بإصبعك يمينًا ويسارًا\nاجمع النجوم… وابحث عن الزهور!\nتجنّب الأرضيات ذات السهم الأحمر"))), Rect2(r.position + Vector2(15, 330), Vector2(r.size.x - 30, 130)), 21)
+	var tips := ["الحذاء يسرّع حركتك", "تجنّب الشوك", "انتبه للتحذير", "تجنّب البرق"] if endless_mode else ["الحذاء يسرّع حركتك", "التاج يضاعف النجوم", "تجنّب الشوك", "تجنّب البرق"]
+	var cells := [0, 2, 4, 5] if endless_mode else [0, 1, 2, 5]
+	var half := (r.size.x - 32) / 2
+	box(modal, Rect2(r.position + Vector2(10, 473), Vector2(r.size.x - 20, 101)), Color("dcf4e9"))
+	for i in range(4):
+		var at := r.position + Vector2(16 + (1 - i % 2) * half, 482 + (i / 2) * 45)
+		trail_icon(modal, cells[i], at + Vector2(half - 43, 0), 39)
+		label(modal, tips[i], Rect2(at, Vector2(half - 45, 39)), 16)
 	button(modal, "هيا نلعب!" if tutorial_starts_run else "فهمت • رجوع", Rect2(r.position + Vector2(25, r.size.y - 90), Vector2(r.size.x - 50, 64)), finish_tutorial, true).grab_focus()
 	help_time = 0
 	play_sound("help")
@@ -701,6 +739,7 @@ func score_icon(texture: Texture2D, rect: Rect2) -> TextureRect:
 func build_hud() -> void:
 	for c in hud.get_children(): hud.remove_child(c); c.queue_free()
 	star_labels.clear()
+	effect_labels.clear()
 	secret_labels.clear()
 	height_labels.clear()
 	item_labels.clear()
@@ -717,8 +756,8 @@ func build_hud() -> void:
 	var pause_size := 46.0 if tv else 64.0
 	var pause_rect := Rect2(canvas_size.x - pause_size - 14, safe_top, pause_size, pause_size)
 	var flower := AtlasTexture.new()
-	flower.atlas = Stage.ICONS
-	flower.region = Rect2(256, 0, 128, 128)
+	flower.atlas = Stage.TRAILS
+	flower.region = Stage.trail_rect(15)
 	flower.filter_clip = true
 	var star := GameArt.object_texture(GameArt.STAR)
 	for i in range(player_count):
@@ -729,7 +768,12 @@ func build_hud() -> void:
 			width = minf(560.0, canvas_size.x - pause_size - 38)
 			origin.x = (canvas_size.x - width - pause_size - 10) * 0.5
 			pause_rect.position.x = origin.x + width + 10
-			box(hud, Rect2(origin, Vector2(width, pause_size)), Color("123d50f5"), Color.TRANSPARENT, 16)
+			var panel := box(hud, Rect2(origin, Vector2(width, pause_size)), Color("113655ed"), Color("b8f7f9"), 16)
+			var style := panel.get_theme_stylebox("panel") as StyleBoxFlat
+			style.set_corner_radius_all(24)
+			style.shadow_color = Color("11365544")
+			style.shadow_size = 4
+			style.shadow_offset = Vector2(0, 3)
 		var h := 44.0 if split else pause_size - 8
 		var right := width - (pause_size + 5 if split and i == player_count - 1 else 0.0)
 		var center_y := h * 0.5
@@ -741,7 +785,7 @@ func build_hud() -> void:
 			score_icon(star, Rect2(origin + Vector2(score_x, center_y - 13), Vector2(26, 26)))
 			star_labels.append(label(hud, "0", Rect2(origin + Vector2(score_x + 31, 0), Vector2(44, h)), 20, MENU_GOLD, HORIZONTAL_ALIGNMENT_LEFT))
 			height_labels.append(label(hud, "0%", Rect2(origin + Vector2(score_x + 75, 0), Vector2(right - score_x - 153, h)), 18, MENU_CREAM))
-			score_icon(flower, Rect2(origin + Vector2(right - 87, center_y - 24), Vector2(47, 47)))
+			score_icon(flower, Rect2(origin + Vector2(right - 82, center_y - 14), Vector2(29, 29)))
 			secret_labels.append(label(hud, "0/3", Rect2(origin + Vector2(right - 48, 0), Vector2(43, h)), 17, MENU_CREAM, HORIZONTAL_ALIGNMENT_LEFT))
 		var inset := 0.0 if split else 18.0
 		var bar_width := width - 2.0 * inset
@@ -749,6 +793,11 @@ func build_hud() -> void:
 		box(hud, Rect2(start, Vector2(bar_width, 5)), Color("ffffff42"), Color.TRANSPARENT, 3)
 		var fill := box(hud, Rect2(start, Vector2(1, 5)), MENU_GOLD, Color.TRANSPARENT, 3)
 		progress_bars.append({"fill": fill, "width": bar_width})
+		if tv:
+			var status := label(hud, "", Rect2(origin + Vector2(100 if split else 0, 55), Vector2(width - 248 if split and surprise_mode else width - 100 if split else width, 27)), 15, MENU_GOLD)
+			status.add_theme_color_override("font_outline_color", Color("15354b"))
+			status.add_theme_constant_override("outline_size", 4)
+			effect_labels.append(status)
 		if player_count > 1:
 			box(hud, Rect2(origin + Vector2(0, 56), Vector2(100, 26)), color, Color.TRANSPARENT, 9)
 			label(hud, "اللاعب %d" % (i + 1), Rect2(origin + Vector2(0, 55), Vector2(100, 26)), 16, Color.WHITE)
@@ -837,6 +886,14 @@ func _physics_process(dt: float) -> void:
 				height_labels[i].text = "%d%%" % roundi(model.progress(i) * 100)
 				secret_labels[i].text = "%d/3" % model.players[i].secrets.size()
 			progress_bars[i].fill.size.x = maxf(1.0, progress_bars[i].width * (fmod(float(model.endless_score), 2000.0) / 2000.0 if model.endless else model.progress(i)))
+			if tv and i < effect_labels.size():
+				var runner: Dictionary = model.players[i]
+				var status := ""
+				if runner.hold_kind == "storm": status = "برق!"
+				elif runner.hold_kind == "puff": status = "شوك!"
+				elif runner.boots > 0: status = "سرعة %d" % ceili(runner.boots / pace.rate())
+				elif runner.crown > 0: status = "×٢ %d" % ceili(runner.crown / pace.rate())
+				effect_labels[i].text = status
 			if surprise_mode and i < item_labels.size():
 				var held_item := int(model.players[i].inventory)
 				item_labels[i].text = ("A  " + Model.item_name(held_item)) if held_item >= 0 else "A  —"
@@ -853,13 +910,17 @@ func _physics_process(dt: float) -> void:
 		if not tv and is_instance_valid(guide_label):
 			var p: Dictionary = model.players[0]
 			var abilities := ""
+			if p.boots > 0: abilities += "سرعة %dث  " % ceili(p.boots / pace.rate())
+			if p.crown > 0: abilities += "نجوم ×٢ %dث  " % ceili(p.crown / pace.rate())
 			if p.shield > 0: abilities += "درع %dث  " % ceili(p.shield / pace.rate())
 			if p.magnet > 0: abilities += "مغناطيس %dث  " % ceili(p.magnet / pace.rate())
 			if p.bubble: abilities += "فقاعة إنقاذ ✓"
+			if p.hold_kind == "storm": abilities = "برق! جرّب الأرضية الجانبية"
+			elif p.hold_kind == "puff": abilities = "شوك! اهْبِط على الطرف الخالي"
 			var hint_window: bool = model.elapsed < 8.0 or fmod(model.elapsed, 18.0) < 4.0
 			guide_label.visible = abilities != "" or hint_window
 			if is_instance_valid(guide_panel): guide_panel.visible = guide_label.visible
-			guide_label.text = "سقوط واحد ينهي المحاولة • ارتفاعك هو نقاطك" if model.endless else (abilities if abilities != "" else ("السهم الأحمر يدلّ على أرضية تنهار فورًا" if not model.endless and int(model.elapsed / 18.0) % 2 == 1 else ("أمِل الهاتف أو اسحب • الأسهم الذهبية: طريق أسرع" if tilt_enabled and mobile else "اسحب للتحرّك • الأسهم الذهبية: طريق أسرع")))
+			guide_label.text = abilities if abilities != "" else ("سقوط واحد ينهي المحاولة • ارتفاعك هو نقاطك" if model.endless else ("السهم الأحمر يدلّ على أرضية تنهار فورًا" if not model.endless and int(model.elapsed / 18.0) % 2 == 1 else ("أمِل الهاتف أو اسحب • الأسهم الذهبية: طريق أسرع" if tilt_enabled and mobile else "اسحب للتحرّك • الأسهم الذهبية: طريق أسرع")))
 		var seconds := int(model.elapsed / pace.rate())
 		clock_label.text = "%02d:%02d" % [seconds / 60, seconds % 60]
 
@@ -916,17 +977,27 @@ func use_touch_item() -> void:
 		Input.vibrate_handheld(22, 0.28)
 
 func read_directions():
+	var connected := Input.get_connected_joypads()
 	var result := [touch_directions.x, touch_directions.y, 0.0, 0.0]
-	if mobile and not tv and tilt_enabled and drag_id == -1 and not Input.get_connected_joypads().has(slots[0]):
+	if mobile and not tv and tilt_enabled and drag_id == -1 and not connected.has(slots[0]):
 		result[0] = read_tilt()
-	if not tv and drag_id != -1: result[0] = clampf((drag_target - model.players[0].p.x) / 22.0, -1, 1)
+	if not tv and drag_id != -1:
+		# Brake for the target, including the two physics ticks per input
+		# sample at 200%. Do not overshoot and turn back around the finger.
+		var p: Dictionary = model.players[0]
+		var dx: float = drag_target - p.p.x
+		var acceleration := 3100.0 if p.boots > 0 else 2100.0
+		var speed := Model.BOOT_SPEED if p.boots > 0 else Model.SPEED
+		var brake := acceleration * GamePace.STEP * pace.rate()
+		var stop_speed := sqrt(brake * brake + 2.0 * acceleration * absf(dx)) - brake
+		result[0] = signf(dx) * minf(speed, stop_speed) / speed
 	result[0] += float(held_keys.get(KEY_D, false)) - float(held_keys.get(KEY_A, false))
 	var keyboard_player := remote_player if tv and remote_player >= 0 and remote_player < player_count else (1 if player_count > 1 else 0)
 	if not (tv and mobile and player_count > 1 and remote_player < 0):
 		result[keyboard_player] += float(held_keys.get(KEY_RIGHT, false)) - float(held_keys.get(KEY_LEFT, false))
 	for i in range(player_count):
 		if i == remote_player: continue
-		if slots[i] in Input.get_connected_joypads():
+		if slots[i] in connected:
 			var axis := Input.get_joy_axis(slots[i], JOY_AXIS_LEFT_X)
 			if absf(axis) > 0.16: result[i] += signf(axis) * (absf(axis) - 0.16) / 0.84
 			result[i] += float(Input.is_joy_button_pressed(slots[i], JOY_BUTTON_DPAD_RIGHT)) - float(Input.is_joy_button_pressed(slots[i], JOY_BUTTON_DPAD_LEFT))
@@ -1362,7 +1433,7 @@ func _process(dt: float) -> void:
 			elif phase >= 0.34 and phase < 1.51: frame = 7
 			if illustration.get_meta("frame") != frame: Wardrobe.pose(illustration, frame)
 			var rest: Vector2 = illustration.get_meta("rest")
-			var arc := 4.0 * t * (1.0 - t) * (54 if state == "tutorial" else 24)
+			var arc := 4.0 * t * (1.0 - t) * (27 if state == "tutorial" else 24)
 			illustration.position = rest - Vector2(0, arc) + Wardrobe.airborne_offset(costume, frame, false) * illustration.scale
 	if showing_perf or smoke:
 		frame_times.append(dt * 1000)

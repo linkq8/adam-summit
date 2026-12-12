@@ -20,10 +20,13 @@ func reset(model: RefCounted, chosen: int) -> void:
 	remember()
 
 func remember() -> void:
-	previous_positions.clear(); previous_cameras.clear()
-	for player in course.players:
-		previous_positions.append(player.p)
-		previous_cameras.append(player.camera)
+	var count: int = course.players.size()
+	if previous_positions.size() != count:
+		previous_positions.resize(count)
+		previous_cameras.resize(count)
+	for i in range(count):
+		previous_positions[i] = course.players[i].p
+		previous_cameras[i] = course.players[i].camera
 
 func rate() -> float:
 	return RATES[selection]
