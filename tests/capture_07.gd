@@ -7,7 +7,7 @@ func run() -> void:
 	var game = load("res://main.tscn").instantiate(); root.add_child(game)
 	game.demo = true; game.tv = true; game.tv_native_resolution = false; game.tv_balanced_resolution = true
 	game.player_count = 4; root.size = Vector2i(1920, 1080); game.layout_ui()
-	game.show_tv_lobby(); await snap("menu-tv-07")
+	game.show_lobby(); await snap("menu-tv-07")
 	game.show_players(); await snap("players-tv-07")
 	game.show_worlds(); await snap("worlds-tv-07")
 	game.start_race(); game.countdown = 0.001

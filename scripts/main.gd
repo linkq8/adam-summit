@@ -7,7 +7,6 @@ const FONT = preload("res://assets/fonts/Vazirmatn.ttf")
 const DISPLAY_FONT = preload("res://assets/fonts/Lalezar.ttf")
 const GamePace = preload("res://scripts/game_pace.gd")
 const AdventureButton = preload("res://scripts/menu_button.gd")
-const MENU_ICONS = preload("res://assets/ui/menu-actions.svg")
 const MENU_GOLD := Color("ffce56")
 const MENU_CREAM := Color("f6fcf8")
 const MENU_TEAL := Color("123e48")
@@ -323,8 +322,7 @@ func box(parent: Node, rect: Rect2, fill: Color, border: Color = Color.TRANSPARE
 	if border.a > 0:
 		style.set_border_width_all(2); style.border_color = border
 	panel.add_theme_stylebox_override("panel", style)
-	if parent == modal and radius >= 20 and rect.size.y > 300:
-		Summit.paper(panel)
+
 	parent.add_child(panel)
 	return panel
 
@@ -340,63 +338,126 @@ func label(parent: Node, text: String, rect: Rect2, font_size: int = 22, color: 
 	item.add_theme_color_override("font_color", color)
 	item.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	parent.add_child(item)
-	if parent == modal and (state in ["mode_select", "settings", "setup"] or (tv and state in ["players", "worlds"])) and color != Color.WHITE:
-		Summit.on_sky(item)
+
 	return item
 
-# The label extends equally far on either side of the illustrated center.
-func sign_content(size: Vector2, _compact: bool = false) -> Rect2:
-	return Rect2(Vector2(46, 8), size - Vector2(92, 16))
+func menu_text(parent: Node, text: String, r: Rect2, px: int, color := Summit.PAPER, align := HORIZONTAL_ALIGNMENT_CENTER) -> Label:
+	var face: Font = DISPLAY_FONT if px >= 26 else FONT
+	var fs := px
+	while fs > 15 and face.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > r.size.x - 3:
+		fs -= 1
+	var l := label(parent, text, r, fs, color, align)
+	l.add_theme_font_override("font", face)
+	l.add_theme_constant_override("line_spacing", -2)
+	return l
 
-func button(parent: Node, text: String, rect: Rect2, callback: Callable, primary: bool = false) -> Button:
+func button(parent: Node, text: String, rect: Rect2, callback: Callable, primary: bool = false, kind := "plain") -> Button:
 	var b := AdventureButton.new()
-	b.text = text; b.position = rect.position; b.size = Vector2(rect.size.x, maxf(64 if not tv else 44, rect.size.y))
-	b.add_theme_font_override("font", DISPLAY_FONT)
-	var painted := parent == modal and rect.size.x >= 196 and b.size.y <= 119 and b.size.x / b.size.y < 9.5 and state not in ["controls", "updates"] and (state != "players" or primary)
-	var font_size := 27 if tv else 25
-	while font_size > 16 and DISPLAY_FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x > rect.size.x - (64 if painted else 42):
-		font_size -= 1
-	b.add_theme_font_size_override("font_size", font_size)
-	for key in ["font_color", "font_hover_color", "font_focus_color", "font_pressed_color"]:
-		b.add_theme_color_override(key, MENU_TEAL)
-	b.add_theme_color_override("font_disabled_color", Color("374e55"))
-	if painted:
-		summit.plaque(b, primary)
-	else:
-		for kind in ["normal", "hover", "pressed", "disabled", "focus"]:
-			var skin := StyleBoxFlat.new()
-			skin.bg_color = MENU_GOLD if primary else MENU_CREAM
-			if kind == "hover": skin.bg_color = Color("e0f3ec") if not primary else Color("ffdb7e")
-			if kind == "pressed": skin.bg_color = Color("b6dfd2") if not primary else Color("edb737")
-			if kind == "disabled": skin.bg_color = Color("cbdeda")
-			skin.set_corner_radius_all(mini(30, int(rect.size.y * 0.42)))
-			skin.set_border_width_all(2)
-			skin.border_width_bottom = 3 if kind == "pressed" else 6
-			skin.border_color = Color("dd7e25") if primary else Color("83c7c9")
-			skin.shadow_size = 3 if kind == "pressed" else 5
-			skin.shadow_offset = Vector2(0, 3)
-			skin.shadow_color = Color("13395659")
-			skin.content_margin_left = 20; skin.content_margin_right = 20
-			skin.content_margin_top = 6; skin.content_margin_bottom = 6
-			if kind == "focus":
-				skin.bg_color = Color.TRANSPARENT
-				skin.draw_center = false
-				skin.set_border_width_all(4); skin.border_color = Summit.INK
-				skin.shadow_color = Summit.FOCUS
-				skin.shadow_size = 3
-				skin.shadow_offset = Vector2.ZERO
-				skin.expand_margin_left = 3; skin.expand_margin_right = 3
-				skin.expand_margin_top = 3; skin.expand_margin_bottom = 3
-			b.add_theme_stylebox_override(kind, skin)
-	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.position = rect.position
+	b.size = Vector2(rect.size.x, maxf(64 if not tv else 44, rect.size.y))
+	b.text = text
 	b.accessibility_name = text
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	b.set_meta("kind", kind)
+	var empty := StyleBoxEmpty.new()
+	for key in ["normal", "pressed", "hover", "disabled", "focus"]:
+		b.add_theme_stylebox_override(key, empty)
+	var fs := 32 if tv else 29
+	var ink := Summit.PAPER
+	var pad := 24
+	if parent == hud or kind in ["swatch", "orbit"]:
+		if parent == hud: b.remove_meta("kind")
+		var s := StyleBoxFlat.new()
+		s.set_corner_radius_all(100)
+		s.bg_color = Summit.GOLD if primary else Color("18396c")
+		if not primary:
+			s.set_border_width_all(2)
+			s.border_color = Color("6c9fd6")
+		for key in ["normal","pressed","hover"]:
+			b.add_theme_stylebox_override(key, s)
+		var closed := s.duplicate() as StyleBoxFlat
+		closed.bg_color = Color("10254c")
+		closed.border_color = Color("34517c")
+		b.add_theme_stylebox_override("disabled", closed)
+		if primary: ink = Summit.INK
+		pad = 5
+	elif primary and kind == "plain":
+		summit.brush(b)
+		ink = Summit.INK
+		pad = int(rect.size.x * 0.28)
+		fs = clampi(int(b.size.y * 0.36), 24, 44)
+	elif primary:
+		ink = Summit.GOLD
+	if kind == "row":
+		b.alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		var gutter := StyleBoxEmpty.new()
+		gutter.content_margin_right = 14
+		gutter.content_margin_left = 20
+		for key in ["normal","pressed","hover","disabled"]: b.add_theme_stylebox_override(key, gutter)
+		pad = 36
+	while fs > 15 and DISPLAY_FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > b.size.x - pad:
+		fs -= 1
+	b.add_theme_font_override("font", DISPLAY_FONT)
+	b.add_theme_font_size_override("font_size", fs)
+	for key in ["font_color","font_hover_color","font_focus_color","font_pressed_color","icon_normal_color","icon_focus_color","icon_hover_color","icon_pressed_color"]:
+		b.add_theme_color_override(key, ink if primary or "focus" not in key else Summit.MINT)
+	b.add_theme_color_override("font_disabled_color", Color("8398bc"))
 	b.pressed.connect(callback)
-	b.focus_entered.connect(b.queue_redraw); b.focus_exited.connect(b.queue_redraw)
+	b.focus_entered.connect(b.queue_redraw)
+	b.focus_exited.connect(b.queue_redraw)
 	parent.add_child(b)
 	return b
 
+func mini_link(text: String, icon: int, r: Rect2, go: Callable) -> Button:
+	var b := button(modal, text, r, go)
+	b.add_theme_font_size_override("font_size", 29 if tv else 26)
+	b.icon = Summit.icon_frame(icon)
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	b.add_theme_constant_override("icon_max_width", 32)
+	b.add_theme_constant_override("h_separation", 9)
+	return b
+
+func page(next: String) -> void:
+	state = next
+	clear_modal()
+	hud.hide()
+	for view in views: view.hide()
+
+func heading(title: String, go: Callable, r: Rect2) -> Button:
+	var back := mini_link("رجوع", 8, Rect2(r.end.x - 117, r.position.y, 117, 64), go)
+	back.name = "Back"
+	var pad := 128.0 if r.size.x > 650 else 6.0
+	var area := Rect2(r.position.x + pad, r.position.y - 2, r.size.x - pad - 128, 70)
+	menu_text(modal, title, area, 50 if tv else 41, Summit.PAPER, HORIZONTAL_ALIGNMENT_CENTER if pad > 10 else HORIZONTAL_ALIGNMENT_LEFT)
+	return back
+
+func focus_button(id: String) -> void:
+	var b := modal.get_node_or_null(id) as Button
+	if b and not b.disabled: b.grab_focus()
+
+func choice_row(title: String, value: String, rect: Rect2, go: Callable, id: int, selected := false) -> Button:
+	var b := button(modal, "", rect, go, selected, "row")
+	b.accessibility_name = title
+	b.accessibility_description = value
+	var right := rect.size.x - 12
+	var mid := b.size.y * 0.5
+	if id == -2: right -= 53
+	if id >= 0:
+		Summit.icon(b, id, Vector2(right - 19, mid), 36, Summit.MINT)
+		right -= 50
+	var title_w := minf(right * 0.49, DISPLAY_FONT.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 31).x + 9)
+	menu_text(b, title, Rect2(right - title_w, 0, title_w, b.size.y), 31, Summit.GOLD if selected else Summit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT)
+	menu_text(b, value, Rect2(28, 0, right - title_w - 42, b.size.y), 25, Summit.MINT if selected else Summit.MIST, HORIZONTAL_ALIGNMENT_LEFT)
+	return b
+
+func page_area() -> Rect2:
+	if tv: return Rect2(85, 34, 1110, 652)
+	return menu_rect
+
 func clear_modal() -> void:
 	queue_redraw()
+	if state in ["racing", "countdown", "paused", "finish"]:
+		world_art = null
 	illustration = null
 	home_stars.clear()
 	foot_shadow = null
@@ -416,87 +477,89 @@ func portrait(parent: Node, row: int, at: Vector2, height: float, frame: int = 0
 	parent.add_child(sprite)
 	return sprite
 
-func menu_icon(parent: Node, index: int, rect: Rect2) -> void:
-	var icon := TextureRect.new()
-	var atlas := AtlasTexture.new()
-	atlas.atlas = MENU_ICONS
-	atlas.region = Rect2(index * 64, 0, 64, 64)
-	icon.texture = atlas
-	icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	icon.position = rect.position; icon.size = rect.size
-	icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	parent.add_child(icon)
-
-func menu_action(text: String, detail: String, rect: Rect2, callback: Callable, icon: int, primary: bool = false) -> Button:
-	var b := button(modal, "", rect, callback, primary)
-	b.name = "MenuAction" + str(icon)
-	b.accessibility_name = text; b.accessibility_description = detail
-	var content := sign_content(rect.size)
-	var icon_size := 42.0 if state == "lobby" else 34.0
-	var icon_x := rect.size.x - icon_size - 39
-	menu_icon(b, icon, Rect2(icon_x, (rect.size.y - icon_size) * 0.5, icon_size, icon_size))
-	b.get_child(0).name = "ActionIcon"
-	var text_width := 2.0 * (icon_x - 12.0) - rect.size.x
-	var title_font := (40 if tv else 37) if state == "lobby" else (32 if detail.is_empty() else 28)
-	var detail_font := 16 if rect.size.y <= 95 else 19
-	while detail_font > 14 and FONT.get_string_size(detail, HORIZONTAL_ALIGNMENT_LEFT, -1, detail_font).x > text_width:
-		detail_font -= 1
-	# Center the Arabic ink between the two bevels, keeping live text.
-	var heading := FontVariation.new()
-	heading.base_font = DISPLAY_FONT
-	heading.spacing_top = -3
-	heading.spacing_bottom = -12 if state == "lobby" else -9
-	var small := FontVariation.new()
-	small.base_font = FONT
-	small.spacing_top = -4
-	small.spacing_bottom = -2
-	var gap := 1.0 if not detail.is_empty() else 0.0
-	var detail_height := maxf(24.0, ceilf(small.get_height(detail_font))) if not detail.is_empty() else 0.0
-	while title_font > 20 and heading.get_height(title_font) + detail_height + gap > content.size.y - 4:
-		title_font -= 1
-	var title_height := heading.get_height(title_font)
-	var group_height := title_height + detail_height + gap
-	var y := (rect.size.y - group_height) / 2
-	var title := label(b, text, Rect2((rect.size.x - text_width) / 2, y, text_width, title_height), title_font, MENU_TEAL)
-	title.add_theme_font_override("font", heading)
-	title.name = "ActionTitle"; title.clip_text = true
-	if not detail.is_empty():
-		var description := label(b, detail, Rect2((rect.size.x - text_width) / 2, y + title_height + gap, text_width, detail_height), detail_font, Color("193c46"))
-		description.add_theme_font_override("font", small); description.size.y = detail_height
-		description.name = "ActionDetail"; description.clip_text = true
-		description.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	b.set_meta("sign_content", content)
-	return b
-
-func disable_stage_choice(choice: Button, disabled: bool) -> void:
-	choice.disabled = disabled
-	if disabled:
-		choice.modulate = Color(0.9, 0.94, 0.9)
-		choice.tooltip_text = "الصعود اللا نهائي يستخدم مسارًا متجددًا بدل المراحل"
-
-func menu_title(text: String, rect: Rect2, font_size: int = 62) -> void:
-	var title := label(modal, text, rect, font_size, MENU_TEAL)
-	Summit.on_sky(title)
-
 func home_scene(title_rect: Rect2, feet: Vector2, height: float, width: float) -> void:
 	var logo := Summit.picture(modal, Summit.TITLE, title_rect)
 	logo.name = "AdventureTitle"
 	logo.accessibility_name = "مغامرات آدم"
 	Summit.ledge(modal, feet, width)
-	var spread := height * 0.30
-	foot_shadow = box(modal, Rect2(feet.x - spread / 2, feet.y - 6, spread, 13), Color("09394172"), Color.TRANSPARENT, 7)
+	var spread := height * 0.31
+	foot_shadow = box(modal, Rect2(feet.x - spread / 2, feet.y - 5, spread, 11), Color("09396158"), Color.TRANSPARENT, 6)
 	foot_shadow.pivot_offset = foot_shadow.size / 2
-	# The trail rises just outside Adam's raised fist, below the title.
 	for i in range(3):
-		var diameter: float = [29.0, 49.0, 34.0][i]
-		var center := feet + Vector2(146.0 + i * 18.0, -height * (0.88 - i * 0.19))
-		var star := trail_icon(modal, 16, center - Vector2.ONE * diameter / 2, diameter)
+		var center := feet + Vector2([-0.48, 0.42, 0.52][i] * height, -height * [0.64, 0.92, 0.75][i])
+		var dia: float = [25.0, 42.0, 22.0][i]
+		var star := trail_icon(modal, 16, center - Vector2.ONE * dia / 2, dia)
 		star.pivot_offset = star.size / 2
-		star.rotation = (i - 1) * 0.27
+		star.rotation = (i - 1) * 0.25
 		home_stars.append(star)
 	illustration = portrait(modal, costume, feet - Vector2(0, height / 2), height)
-	illustration.set_meta("jump_height", clampf((feet.y - height - title_rect.end.y) * 0.42, 22.0, 58.0))
+	illustration.set_meta("jump_height", minf(55.0, height * 0.12))
+
+func play_link(title: String, rect: Rect2, icon: int, go: Callable, primary := true) -> Button:
+	var b := button(modal, "", rect, go, primary)
+	b.name = "MenuAction%d" % icon
+	b.accessibility_name = title
+	var ink := Summit.INK if primary else Summit.PAPER
+	var offset := 1.0 if primary else 0.0
+	var mid := b.size.y * 0.5 + offset
+	var px := clampi(roundi(rect.size.y * 0.365), 29, 47)
+	var edge := b.size.x * 0.19
+	var span := minf(b.size.x - 2 * edge, DISPLAY_FONT.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, px).x + 18)
+	var t := menu_text(b, title, Rect2((b.size.x - span) * 0.5, mid - px * 0.80, span, px * 1.60), px, ink)
+	t.name = "ActionTitle"
+	t.clip_text = true
+	t.size.y = maxf(t.get_combined_minimum_size().y, px * 1.60)
+	t.position.y = mid - t.size.y / 2
+	var sym := Summit.icon(b, icon, Vector2((b.size.x + span) / 2 + 36, mid), minf(43, px), ink)
+	sym.name = "ActionIcon"
+	b.set_meta("sign_content", Rect2(12, offset, b.size.x - 24, b.size.y))
+	return b
+
+func home_links(center: Vector2, width: float) -> void:
+	var half := (width - 18) * 0.5
+	mini_link("الإعدادات", 3, Rect2(center.x - width / 2, center.y, half, 64), func(): settings_return = "lobby"; show_settings())
+	mini_link("كيف ألعب؟", 4, Rect2(center.x + 9, center.y, half, 64), show_tutorial)
+
+func show_lobby() -> void:
+	setup_active = false
+	held_keys.clear()
+	drag_id = -1
+	if endless_mode:
+		endless_mode = false
+		player_count = endless_previous_players
+		remote_player = endless_previous_remote
+	page("lobby")
+	var w := canvas_size.x
+	var h := canvas_size.y
+	var space := h - safe_top - safe_bottom
+	var wide := canvas_size.aspect() >= 1.11
+	var cx := w * (0.733 if wide else 0.5)
+	var action_w := minf(455, w * (0.405 if wide else 0.83))
+	var action_h := clampf(space * 0.158, 116, 132)
+	var link_y := h - safe_bottom - 82
+	var y := link_y - action_h - 12
+	if wide:
+		var extent := maxf(w, h * 1672.0 / 941.0)
+		var hero_x := (w - extent) * 0.32 + extent * 0.292
+		var title_w := minf(550, w * 0.44)
+		y = h * (0.416 if tv else 0.483)
+		link_y = y + action_h + (130 if tv else 43)
+		home_scene(Rect2(cx - title_w / 2, safe_top + 5, title_w, y - safe_top - 15), Vector2(hero_x, h * 0.729), h * 0.535, h * 0.65)
+	else:
+		var cap := minf(w * 0.83, space * 0.425)
+		var title_y := safe_top + space * 0.015
+		var feet := Vector2(cx, minf(h * 0.649, y - 90))
+		var height := minf(405, minf(space * 0.36, (feet.y - title_y - cap / 2 - 16) * 0.83))
+		home_scene(Rect2(cx - cap / 2, title_y, cap, cap / 2), feet, height, minf(height * 1.20, 370))
+	var solo := play_link("لاعب واحد", Rect2(cx - action_w / 2, y, action_w, action_h), 0, func(): enter_play_setup(1))
+	if tv:
+		var group := play_link("٢ إلى ٤ لاعبين", Rect2(cx - 190, y + action_h + 6, 380, 81), 6, func(): enter_play_setup(2), false)
+		group.accessibility_name = "لاعبان"
+		group.accessibility_description = "من لاعبين إلى أربعة"
+		solo.focus_neighbor_bottom = solo.get_path_to(group)
+		group.focus_neighbor_top = group.get_path_to(solo)
+	home_links(Vector2(cx, link_y), minf(action_w + 16, 430))
+	solo.grab_focus()
 
 func animate_trail(lift: float) -> void:
 	foot_shadow.scale = Vector2.ONE * (1.0 - 0.34 * lift)
@@ -504,20 +567,6 @@ func animate_trail(lift: float) -> void:
 	for i in range(home_stars.size()):
 		var pulse := sin(help_time * 4.49 + i * 1.3)
 		home_stars[i].scale = Vector2.ONE * (0.94 + 0.08 * pulse + 0.15 * lift)
-
-func home_links(x: float, y: float, width: float) -> void:
-	var half := (width - 14.0) * 0.5
-	var settings := button(modal, "الإعدادات", Rect2(x, y, half, 70), func(): settings_return = "lobby"; show_settings())
-	var help := button(modal, "كيف ألعب؟", Rect2(x + half + 14, y, half, 70), show_tutorial)
-	for b in [settings, help]:
-		b.add_theme_font_size_override("font_size", 23 if not tv else 25)
-		b.add_theme_constant_override("h_separation", 6)
-		var icon := AtlasTexture.new()
-		icon.atlas = MENU_ICONS
-		icon.region = Rect2((3 if b == settings else 4) * 64, 0, 64, 64)
-		b.add_theme_constant_override("icon_max_width", 27)
-		b.icon_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-		b.icon = icon
 
 func trail_icon(parent: Control, cell: int, pos: Vector2, size: float) -> TextureRect:
 	var atlas := AtlasTexture.new()
@@ -533,28 +582,6 @@ func trail_icon(parent: Control, cell: int, pos: Vector2, size: float) -> Textur
 	parent.add_child(icon)
 	return icon
 
-func show_lobby() -> void:
-	setup_active = false
-	held_keys.clear(); drag_id = -1
-	if endless_mode:
-		endless_mode = false; player_count = endless_previous_players; remote_player = endless_previous_remote
-	if tv: show_tv_lobby(); return
-	state = "lobby"; clear_modal(); hud.hide()
-	for view in views: view.hide()
-	var w := minf(476.0, canvas_size.x - 52.0)
-	var x := (canvas_size.x - w) / 2
-	var available := canvas_size.y - safe_top - safe_bottom
-	var span := minf(available, 1040.0)
-	var top := safe_top + (available - span) / 2
-	var actions_y := top + span - 224
-	var logo_h := minf(w / 3, span * 0.196)
-	var feet := Vector2(canvas_size.x / 2, actions_y - 78)
-	var height := minf(414, (feet.y - top - logo_h - 36) * 0.86)
-	home_scene(Rect2(x, top + 4, w, logo_h), feet, height, 372)
-	menu_action("لاعب واحد", "مراحل أو صعود لا نهائي", Rect2(x, actions_y, w, 114), func(): enter_play_setup(1), 0, true).grab_focus()
-	home_links(x, actions_y + 126, w)
-	queue_redraw()
-
 func enter_play_setup(count: int) -> void:
 	player_count = clampi(count, 1, 4) if tv else 1
 	if remote_player >= player_count: remote_player = -1
@@ -567,7 +594,11 @@ func enter_play_setup(count: int) -> void:
 	layout_ui()
 
 func return_to_play_menu() -> void:
-	if setup_active: show_play_setup()
+	var previous := state
+	if setup_active:
+		show_play_setup()
+		if previous in ["wardrobe", "players"]: focus_button("ChooseOutfit")
+		elif previous == "worlds": focus_button("ChooseStage")
 	else: show_lobby()
 
 func play_mode_name() -> String:
@@ -582,63 +613,66 @@ func setup_outfits() -> void:
 	if tv and player_count > 1: show_players()
 	else: show_wardrobe(true)
 
+func preview_team(center: Vector2, height: float, count: int, outfit: int, pack: int) -> void:
+	var gap := height * 0.55
+	var width := height * (1.30 + 0.55 * (count - 1))
+	Summit.ledge(modal, center, width)
+	for i in range(count):
+		var at := center + Vector2((i - (count - 1) * 0.5) * gap, -height / 2)
+		portrait(modal, player_outfits[i] if count > 1 else outfit, at, height, 0, player_packs[i] if count > 1 else pack)
+
 func show_play_setup() -> void:
-	setup_active = true; state = "setup"; clear_modal(); hud.hide()
-	for view in views: view.hide()
-	var heading := "جهّز مغامرتك" if player_count == 1 else "جهّزوا السباق"
-	var w_phone := minf(470, canvas_size.x - 48)
-	var r := Rect2(696, 96, 508, 490) if tv else Rect2((canvas_size.x - w_phone) / 2, safe_top + 84, w_phone, canvas_size.y - safe_top - safe_bottom - 84)
-	menu_title(heading, Rect2(64, 26, 1148, 80) if tv else Rect2(r.position.x, safe_top + 6, r.size.x, 80), 56 if tv else 44)
-	if tv:
-		Summit.ledge(modal, Vector2(358, 486), 564)
-		var spacing := 106.0 if player_count > 2 else 182.0
-		var height := 214.0 if player_count > 2 else 293.0
-		for i in range(player_count):
-			var feet := Vector2(358 - (player_count - 1) * spacing / 2 + i * spacing, 486)
-			portrait(modal, player_outfits[i] if player_count > 1 else costume, feet - Vector2(0, height / 2), height, 0, player_packs[i] if player_count > 1 else backpack)
-		if player_count > 1:
-			sky_hint("عدد اللاعبين", Rect2(120, 606, 185, 45), 24)
-			for count in range(2, 5): button(modal, str(count), Rect2(320 + (count - 2) * 80, 602, 66, 54), func(): enter_play_setup(count), player_count == count)
-	var x := r.position.x; var w := r.size.x; var y := r.position.y
-	var names := ["المراحل", "لا نهائي"] if player_count == 1 else ["سباق", "تعاون", "مفاجآت"]
-	var selected := (1 if solo_endless_selected else 0) if player_count == 1 else (2 if surprise_mode else 1 if cooperative else 0)
-	label(modal, "اختر الطور", Rect2(x, y, w, 34), 24, MENU_TEAL)
-	var mode_w := (w - (names.size() - 1) * 10) / names.size()
-	for id in range(names.size()):
-		var mode := button(modal, names[id], Rect2(x + id * (mode_w + 10), y + 42, mode_w, 58), func(): choose_play_mode(id), selected == id)
-		mode.name = "QuickMode%d" % id
-	var endless := player_count == 1 and solo_endless_selected
-	var mode_hint: String = ("سقوط واحد ينهي المحاولة • النقاط حسب الارتفاع" if endless else "خمسة عوالم • ثلاث مراحل في كل عالم") if player_count == 1 else ["أوّل من يصل إلى القمّة يفوز", "اصعدوا إلى القمّة معًا", "افتحوا الصناديق واستخدموا الأدوات"][selected]
-	sky_hint(mode_hint, Rect2(x, y + 109, w, 32), 18)
-	var outfit_detail: String = Wardrobe.OUTFITS[costume] if player_count == 1 else "الملابس وأداة التحكم لكل لاعب"
-	var outfit := menu_action("اللبس", outfit_detail, Rect2(x, y + 148, w, 88), setup_outfits, 2)
-	if player_count == 1:
-		outfit.get_node("ActionIcon").hide()
-		portrait(outfit, costume, Vector2(w - 59, 44), 59)
-	var stage_detail: String = "مسار متجدد" if endless else Worlds.NAMES[level] + " • %d–%d" % [level / 3 + 1, level % 3 + 1]
-	var stage_choice := menu_action("المرحلة", stage_detail, Rect2(x, y + 246, w, 88), show_worlds, 5)
-	disable_stage_choice(stage_choice, endless)
-	if not endless:
-		stage_choice.get_node("ActionIcon").hide()
-		island(stage_choice, level / 3, Rect2(w - 84, 11, 51, 66))
-	var half := (w - 12) / 2
-	button(modal, "طريقة اللعب", Rect2(x, y + 344, half, 56), show_play_modes)
-	button(modal, "سرعة %d٪" % roundi(GamePace.RATES[game_speed] * 100), Rect2(x + half + 12, y + 344, half, 56), func(): speed_return = "setup"; show_speed_options()).name = "SetupSpeed"
-	var start_y := 536.0 if tv else canvas_size.y - safe_bottom - 158
+	setup_active = true
+	page("setup")
+	var r := page_area()
 	if not tv:
-		var space := start_y - (y + 412)
-		if space > 118:
-			var width := minf(270, space * 0.93)
-			var feet := Vector2(canvas_size.x / 2, start_y - width * 0.20 - 6)
-			var height := minf(268, space - width * 0.20 - 22)
-			Summit.ledge(modal, feet, width)
-			illustration = portrait(modal, costume, feet - Vector2(0, height * 0.5), height)
-	menu_action("ابدأ اللعب", "", Rect2(x, start_y, w, 76), setup_start, 0, true).grab_focus()
-	if player_count == 1 and not solo_endless_selected and not saved_game.is_empty():
-		button(modal, "أكمل المحفوظة", Rect2(x, start_y + 90, half, 50), restore_journey)
-		button(modal, "رجوع", Rect2(x + half + 12, start_y + 90, half, 50), show_lobby)
-	else: button(modal, "رجوع", Rect2(x, start_y + 90, w, 60 if tv else 50), show_lobby)
-	queue_redraw()
+		r.size.y = minf(1020, canvas_size.y - safe_top - safe_bottom)
+		r.position.y = safe_top + (canvas_size.y - safe_bottom - safe_top - r.size.y) / 2
+	heading("جهّز مغامرتك" if player_count == 1 else "جهّزوا السباق", show_lobby, r)
+	var saved := player_count == 1 and not solo_endless_selected and not saved_game.is_empty()
+	var endless := player_count == 1 and solo_endless_selected
+	var w := 484.0 if tv else r.size.x - 16
+	var x := r.end.x - w - (35 if tv else 8)
+	var bottom := r.end.y - (72 if saved else 5)
+	var play_h := 112.0 if tv else 98.0
+	var row_h := 78.0 if tv else clampf((r.size.y - 420) / 4, 66.0, 83.0)
+	var y := (115.0 if tv else bottom - play_h - 10 - row_h * 4)
+	var stage_name: String = "مسار متجدد" if endless else Worlds.NAMES[level]
+	if tv:
+		var count_x := 145.0
+		if player_count > 1:
+			for i in range(3):
+				var n := i + 2
+				var slot := button(modal, str(n), Rect2(count_x + 80 * i, 546, 62, 62), func():
+					enter_play_setup(n)
+					focus_button("Team%d" % n), n == player_count, "orbit")
+				slot.name = "Team%d" % n
+				slot.accessibility_name = "%d لاعبين" % n
+			menu_text(modal, "عدد اللاعبين", Rect2(385, 543, 180, 65), 31)
+		preview_team(Vector2(352, 417 if player_count > 1 else 494), [0,327,248,205,173][player_count], player_count, costume, backpack)
+	else:
+		var free := y - r.position.y - 74
+		var height := minf(334, free * 0.74)
+		preview_team(Vector2(canvas_size.x / 2, y - free * 0.23), height, 1, costume, backpack)
+	var mode := choice_row("طريقة اللعب", play_mode_name(), Rect2(x, y, w, row_h), show_play_modes, -2)
+	var mode_id := (1 if endless else 0) if player_count == 1 else (4 if surprise_mode else 3 if cooperative else 2)
+	Summit.mode_art(mode, mode_id, Vector2(w - 35, row_h / 2), 53)
+	mode.name = "ChooseMode"
+	var stage_choice := choice_row("المرحلة", stage_name, Rect2(x, y + row_h, w, row_h), show_worlds, 5 if endless else -2)
+	stage_choice.name = "ChooseStage"
+	if not endless:
+		island(stage_choice, level / 3, Rect2(w - 60, 2, 51, row_h - 4))
+	else:
+		stage_choice.disabled = true
+		stage_choice.modulate = Color("8d9ab6")
+	var clothes := choice_row("اللبس", Wardrobe.OUTFITS[costume] if player_count == 1 else "اللبس والتحكّم", Rect2(x, y + row_h * 2, w, row_h), setup_outfits, 2)
+	clothes.name = "ChooseOutfit"
+	var speed := choice_row("السرعة", "%d٪" % roundi(GamePace.RATES[game_speed] * 100), Rect2(x, y + row_h * 3, w, row_h), func(): speed_return = "setup"; show_speed_options(), 7)
+	speed.name = "SetupSpeed"
+	var cy := y + row_h * 4 + (25 if tv else 10)
+	var play := play_link("ابدأ اللعب", Rect2(x + 18, cy, w - 36, play_h), 0, setup_start)
+	if saved: mini_link("أكمل المحفوظة", 11, Rect2(x + 40, cy + play_h + 1, w - 80, 64), restore_journey)
+	play.grab_focus()
 
 func choose_play_mode(id: int) -> void:
 	if player_count == 1:
@@ -648,33 +682,51 @@ func choose_play_mode(id: int) -> void:
 		surprise_mode = id == 2
 		save_options()
 	show_play_setup()
-	var choice := modal.get_node_or_null("QuickMode%d" % id)
-	if choice is Button: choice.grab_focus()
+	focus_button("ChooseMode")
 
 func show_play_modes() -> void:
-	state = "mode_select"; clear_modal(); hud.hide()
-	for view in views: view.hide()
-	var r := Rect2(90, 142, 1100, 486) if tv else menu_rect
-	menu_title("طريقة اللعب", Rect2(r.position.x, r.position.y - (104 if tv else 0), r.size.x, 72), 52 if tv else 40)
+	page("mode_select")
+	var r := page_area()
+	heading("طريقة اللعب", show_play_setup, r)
 	var names := ["مغامرة المراحل", "صعود لا نهائي"] if player_count == 1 else ["سباق القمّة", "تعاون", "سباق المفاجآت"]
-	var descriptions := ["اصعد إلى نهاية المرحلة", "سقوط واحد ينهي المحاولة"] if player_count == 1 else ["الفائز أول من يصل إلى القمة", "تصلون إلى القمة معًا", "صناديق وأدوات بين المتسابقين"]
+	var descriptions := ["خمسة عوالم، في كلّ منها ثلاث مراحل", "سقوط واحد ينهي المحاولة"] if player_count == 1 else ["يفوز أوّل من يصل إلى القمّة", "اصعدوا إلى القمّة معًا", "افتحوا الصناديق واستخدموا الأدوات"]
 	var selected := (1 if solo_endless_selected else 0) if player_count == 1 else (2 if surprise_mode else 1 if cooperative else 0)
-	var column_w := (r.size.x - (names.size() - 1) * 20) / names.size() if tv else r.size.x
-	for id in range(names.size()):
-		var at := r.position + Vector2(id * (column_w + 20), 0) if tv else r.position + Vector2(0, 92 + id * 96)
-		var choice := button(modal, names[id], Rect2(at, Vector2(column_w, 92 if tv else 54)), func(): choose_play_mode(id), selected == id)
-		label(modal, descriptions[id], Rect2(at + Vector2(0, 98 if tv else 68), Vector2(column_w, 30)), 20 if tv else 17)
-		if id == selected: choice.grab_focus()
-	var y := r.position.y + (192 if tv else 112 + names.size() * 96)
-	label(modal, "الصعوبة", Rect2(r.position.x, y, r.size.x, 40), 27)
-	var width := (r.size.x - 24) / 3
-	for id in range(3):
-		button(modal, DIFFICULTIES[id], Rect2(r.position.x + id * (width + 12), y + 48, width, 58), func(): difficulty = id; easy = id == 0; save_options(); show_play_modes(), difficulty == id)
-	button(modal, "سرعة اللعب: " + GamePace.NAMES[game_speed], Rect2(r.position.x, y + 126, r.size.x, 58), func(): speed_return = "mode_select"; show_speed_options())
-	button(modal, "رجوع إلى تجهيز اللعب", Rect2(r.position.x, r.end.y - 64, r.size.x, 64), show_play_setup)
-
-func controller_text(i: int) -> String:
-	return "يد %d متّصلة ✓" % (i + 1) if slots[i] in Input.get_connected_joypads() else "الزر السفلي للانضمام"
+	var x := r.position.x + 5
+	var w := 521.0 if tv else r.size.x - 10
+	var start := r.position.y + (129 if tv else 117)
+	var spacing := 114.0 if tv else 141.0
+	var feature: TextureRect
+	var summary: Label
+	if tv:
+		feature = Summit.mode_art(modal, selected + (2 if player_count > 1 else 0), Vector2(911,312), 308)
+		feature.name = "ModeArtwork"
+		summary = menu_text(modal, descriptions[selected], Rect2(643, 500, 536, 60), 28, Summit.MINT)
+	for i in range(names.size()):
+		var b := button(modal, "", Rect2(x, start + i * spacing, w, spacing - 6), func(): choose_play_mode(i), i == selected, "row")
+		b.name = "Mode%d" % i
+		b.accessibility_name = names[i]
+		b.accessibility_description = descriptions[i]
+		var emblem := Summit.mode_art(b, i + (2 if player_count > 1 else 0), Vector2(w - 57, b.size.y * 0.5), 87 if tv else 104)
+		if tv:
+			b.focus_entered.connect(func():
+				feature.texture = emblem.texture
+				summary.text = descriptions[i])
+		menu_text(b, names[i], Rect2(58, 5 if tv else 16, w - 179, 54), 35, Summit.GOLD if i == selected else Summit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT)
+		menu_text(b, descriptions[i], Rect2(46, 56 if tv else 69, w - 167, 40), 24, Summit.MIST, HORIZONTAL_ALIGNMENT_RIGHT)
+		if i == selected:
+			Summit.mark(b, false, 30)
+			b.get_node("Selected").position = Vector2(22, b.size.y / 2 - 15)
+			b.grab_focus()
+	var y := r.end.y - 150 if tv else r.position.y + 451
+	menu_text(modal, "الصعوبة", Rect2(x, y, w - 12, 48), 26, Summit.MIST, HORIZONTAL_ALIGNMENT_RIGHT)
+	for i in range(3):
+		var choice := button(modal, DIFFICULTIES[i], Rect2(x + w / 3 * i, y + 53, w / 3 - 5, 64), func():
+			difficulty = i
+			easy = i == 0
+			save_options()
+			show_play_modes()
+			focus_button("Difficulty%d" % i), difficulty == i, "tab")
+		choice.name = "Difficulty%d" % i
 
 func begin_adventure() -> void:
 	endless_mode = false
@@ -691,8 +743,8 @@ func begin_adventure() -> void:
 			if i == remote_player: continue
 			if not slots[i] in connected:
 				clear_modal()
-				box(modal, menu_rect, Color("fff9e9"))
-				label(modal, "وصّل يد تحكم لكل لاعب\nثم الزر السفلي للانضمام", Rect2(menu_rect.position + Vector2(20, 120), Vector2(menu_rect.size.x - 40, 160)), 24)
+
+				menu_text(modal, "وصّل يد تحكم لكل لاعب\nثم الزر السفلي للانضمام", Rect2(menu_rect.position + Vector2(20, 120), Vector2(menu_rect.size.x - 40, 160)), 24)
 				button(modal, "رجوع", Rect2(menu_rect.position + Vector2(30, 330), Vector2(menu_rect.size.x - 60, 64)), return_to_play_menu).grab_focus()
 				return
 	if not tutorial_seen and not demo:
@@ -715,30 +767,36 @@ func start_endless() -> void:
 
 func show_tutorial(for_start: bool = false) -> void:
 	tutorial_starts_run = for_start
-	state = "tutorial"
-	clear_modal()
-	hud.hide()
-	for v in views: v.hide()
-	var r := centered_sheet(696)
-	box(modal, r, Color("fff9e9"), Color("f3d080"), 30)
-	label(modal, "نقفز إلى القمّة!", Rect2(r.position + Vector2(20, 30), Vector2(r.size.x - 40, 60)), 32)
-	Summit.ledge(modal, r.position + Vector2(r.size.x / 2, 307), 146)
-	illustration = portrait(modal, costume, r.position + Vector2(r.size.x / 2, 226), 163)
-	label(modal, "←                    →", Rect2(r.position + Vector2(20, 199), Vector2(r.size.x - 40, 65)), 43, BLUE)
-	var tv_help := "القفز تلقائي\nحرّك العصا أو أسهم الريموت يمينًا ويسارًا\nالزر الأيمن للاستراحة\nاجمع النجوم وتابع إلى القمّة"
-	if setup_active and player_count > 1 and surprise_mode:
-		tv_help = "القفز تلقائي\nحرّك العصا يمينًا ويسارًا\nافتح الصناديق واستعمل الأداة بالزر السفلي A\nالحبر يظهر كلطخات عشوائية على شاشة المنافس"
-	label(modal, ("صعود لا نهائي للاعب واحد\nتحرّك لتختار الأرضية التالية\nكلما ارتفعت، صغرت الأرضيات\nسقوط واحد ينهي المحاولة" if endless_mode else (tv_help if tv else ("القفز تلقائي\nأمِل الهاتف أو اسحب بإصبعك\nاجمع النجوم… وابحث عن الزهور!\nتجنّب الأرضيات ذات السهم الأحمر" if tilt_enabled else "القفز تلقائي\nاسحب بإصبعك يمينًا ويسارًا\nاجمع النجوم… وابحث عن الزهور!\nتجنّب الأرضيات ذات السهم الأحمر"))), Rect2(r.position + Vector2(15, 330), Vector2(r.size.x - 30, 130)), 21)
-	var tips := ["الحذاء يسرّع حركتك", "تجنّب الشوك", "انتبه للتحذير", "تجنّب البرق"] if endless_mode else ["الحذاء يسرّع حركتك", "التاج يضاعف النجوم", "تجنّب الشوك", "تجنّب البرق"]
-	var cells := [0, 2, 4, 5] if endless_mode else [0, 1, 2, 5]
-	var half := (r.size.x - 32) / 2
-	box(modal, Rect2(r.position + Vector2(10, 473), Vector2(r.size.x - 20, 101)), Color("dcf4e9"))
+	page("tutorial")
+	var r := page_area()
+	var x := 618.0 if tv else r.position.x
+	var w := 560.0 if tv else r.size.x
+	var width := 396.0 if tv else 230.0
+	var height := 312.0 if tv else 179.0
+	var feet := Vector2(340, 473) if tv else Vector2(canvas_size.x / 2, r.position.y + 289)
+	Summit.ledge(modal, feet, width)
+	illustration = portrait(modal, costume, feet - Vector2(0, height / 2), height)
+	Summit.icon(modal, 8, feet + Vector2(width * 0.55, -height * 0.45), 48, Summit.MINT)
+	Summit.icon(modal, 8, feet + Vector2(-width * 0.55, -height * 0.45), 48, Summit.MINT).flip_h = true
+	menu_text(modal, "كيف ألعب؟", Rect2(x, r.position.y + (38 if tv else 3), w, 73), 48)
+	var line := "حرّك العصا أو أسهم الريموت" if tv else ("أمِل الهاتف أو اسحب بإصبعك" if tilt_enabled else "اسحب بإصبعك يمينًا ويسارًا")
+	var hint := "اجمع النجوم وابحث عن الزهور"
+	if tv: hint = "اضغط رجوع للاستراحة"
+	if endless_mode: hint = "سقوط واحد ينهي المحاولة"
+	elif tv and player_count > 1 and surprise_mode and setup_active: hint = "استخدم أداة الصندوق بالزر A"
+	var y := r.position.y + (155 if tv else 348)
+	menu_text(modal, "يقفز آدم تلقائيًا", Rect2(x, y, w, 46), 32, Summit.GOLD)
+	menu_text(modal, line + "\n" + hint, Rect2(x, y + 47, w, 83), 24, Summit.MIST)
+	var tips := ["حركة أسرع", "نجوم مضاعفة", "تجنّب الشوك", "احذر البرق"]
+	var cells := [0,1,2,5]
+	if endless_mode:
+		tips[1] = "انتبه للتحذير"
+		cells[1] = 4
 	for i in range(4):
-		var at := r.position + Vector2(16 + (1 - i % 2) * half, 482 + (i / 2) * 45)
-		trail_icon(modal, cells[i], at + Vector2(half - 43, 0), 39)
-		label(modal, tips[i], Rect2(at, Vector2(half - 45, 39)), 16)
-	button(modal, "هيا نلعب!" if tutorial_starts_run else "فهمت • رجوع", Rect2(r.position + Vector2(25, r.size.y - 90), Vector2(r.size.x - 50, 64)), finish_tutorial, true).grab_focus()
-	help_time = 0
+		var at := Vector2(x + (1 - i % 2) * w / 2, y + (175 if tv else 139) + (i / 2) * 58)
+		trail_icon(modal, cells[i], at + Vector2(w / 2 - 62, 0), 48)
+		menu_text(modal, tips[i], Rect2(at, Vector2(w / 2 - 74, 48)), 21, Summit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT)
+	button(modal, "هيا نلعب!" if for_start else "فهمت", Rect2(x + 40, r.end.y - 104, w - 80, 97), finish_tutorial, true).grab_focus()
 	play_sound("help")
 
 func finish_tutorial() -> void:
@@ -749,7 +807,8 @@ func finish_tutorial() -> void:
 
 func menu_back() -> void:
 	if state == "speed_select": return_from_speed_options()
-	elif state in ["updates", "controls"]: show_settings()
+	elif state == "updates": show_settings("Updates")
+	elif state == "controls": show_settings("Controls")
 	elif state == "paused": resume_race()
 	elif state in ["racing", "countdown"]: pause_race()
 	elif state in ["worlds", "wardrobe", "players", "mode_select", "tutorial", "finish"]: return_to_play_menu()
@@ -1153,6 +1212,12 @@ func controller_changed(device: int, connected: bool) -> void:
 	if state == "lobby": show_lobby()
 	elif state == "paused": show_pause()
 	elif state == "setup": show_play_setup()
+	elif state == "players":
+		var owner := get_viewport().gui_get_focus_owner()
+		var index := -1
+		if owner and str(owner.name).begins_with("RacerChoice"):
+			index = int(str(owner.name).trim_prefix("RacerChoice"))
+		show_players(index)
 
 func pause_race() -> void:
 	if not state in ["racing", "countdown"]: return
@@ -1170,23 +1235,31 @@ func centered_sheet(height: float) -> Rect2:
 	var h := minf(r.size.y, height)
 	return Rect2(r.position + Vector2(0, (r.size.y - h) * 0.5), Vector2(r.size.x, h))
 
-func show_pause() -> void:
+func intermission(title: String, description: String, outfit: int, pack: int, victory: bool) -> Rect2:
 	clear_modal()
-	var r := centered_sheet(636)
-	box(modal, r, Summit.PAPER, Summit.INK, 30)
-	Summit.ledge(modal, r.position + Vector2(r.size.x / 2, 288), 158)
-	label(modal, "استراحة صغيرة", Rect2(r.position + Vector2(15, 40), Vector2(r.size.x - 30, 65)), 33)
-	portrait(modal, costume, r.position + Vector2(r.size.x / 2, 205), 166)
+	var r := centered_sheet(666)
+	box(modal, Rect2(Vector2.ZERO, canvas_size), Color("020c28da"), Color.TRANSPARENT, 0)
+	menu_text(modal, title, Rect2(r.position.x, r.position.y, r.size.x, 78), 47)
+	var feet := r.position + Vector2(r.size.x / 2, 309)
+	Summit.ledge(modal, feet, 251)
+	illustration = portrait(modal, outfit, feet - Vector2(0, 109), 218, Wardrobe.VICTORY_FRAME if victory else 0, pack)
+	menu_text(modal, description, Rect2(r.position + Vector2(0, 365), Vector2(r.size.x, 97)), 26, Summit.MINT)
+	return r
+
+func show_pause() -> void:
 	var missing := false
-	for i in range(player_count): missing = missing or (i != remote_player and slots[i] >= 0 and not slots[i] in Input.get_connected_joypads())
-	label(modal, "وصّل اليد أو اضغط الزر السفلي بيد بديلة" if missing else "رحلتك في انتظارك", Rect2(r.position + Vector2(10, 313), Vector2(r.size.x - 20, 45)), 19)
-	var resume := button(modal, "أكمل  ▶", Rect2(r.position + Vector2(25, 380), Vector2(r.size.x - 50, 64)), resume_race, true)
+	for i in range(player_count):
+		missing = missing or (i != remote_player and slots[i] >= 0 and not slots[i] in Input.get_connected_joypads())
+	var r := intermission("استراحة", "وصّل يد تحكّم واضغط الزر السفلي" if missing else ("صعود لا نهائي" if endless_mode else Worlds.title(level)), costume, backpack, false)
+	var resume := button(modal, "أكمل", Rect2(r.position + Vector2(40, 467), Vector2(r.size.x - 80, 100)), resume_race, true)
 	resume.disabled = missing
-	button(modal, "الإعدادات", Rect2(r.position + Vector2(25, 462), Vector2(r.size.x - 50, 54)), func(): settings_return = "paused"; show_settings())
-	button(modal, "الرئيسية", Rect2(r.position + Vector2(25, 534), Vector2(r.size.x - 50, 54)), show_lobby)
-	resume.grab_focus()
+	var settings := mini_link("الإعدادات", 3, Rect2(r.position + Vector2(8, 588), Vector2(225, 64)), func(): settings_return = "paused"; show_settings())
+	mini_link("الرئيسية", 8, Rect2(r.position + Vector2(258, 588), Vector2(224, 64)), show_lobby)
+	if missing: settings.grab_focus()
+	else: resume.grab_focus()
 
 func resume_race() -> void:
+	summit.release()
 	for i in range(player_count):
 		if i != remote_player and slots[i] >= 0 and not slots[i] in Input.get_connected_joypads(): return
 	clear_modal()
@@ -1200,72 +1273,104 @@ func toggle_performance() -> void:
 	if is_instance_valid(perf_label): perf_label.visible = showing_perf
 	save_options()
 
-func show_settings() -> void:
-	state = "settings"; clear_modal(); hud.hide()
-	for view in views: view.hide()
-	var r := Rect2(100, 145, 1080, 492) if tv else menu_rect
-	menu_title("الإعدادات", Rect2(r.position.x, r.position.y - (106 if tv else 0), r.size.x, 74), 52 if tv else 42)
-	var w := (r.size.x - 36) / 2 if tv else r.size.x
-	var x := r.position.x; var y := r.position.y if tv else r.position.y + 98
-	label(modal, "الصوت", Rect2(x, y, w, 38), 27)
-	button(modal, "الموسيقى %d٪" % roundi(music_volume * 100), Rect2(x, y + 50, w, 58), func(): music_volume = 0.0 if music_volume > 0.95 else snappedf(music_volume + 0.1, 0.1); apply_audio(); save_options(); show_settings()).name = "MusicVolume"
-	button(modal, "المؤثرات %d٪" % roundi(effects_volume * 100), Rect2(x, y + 122, w, 58), func(): effects_volume = 0.0 if effects_volume > 0.95 else snappedf(effects_volume + 0.1, 0.1); apply_audio(); save_options(); show_settings()).name = "EffectsVolume"
+func show_settings(keep := "") -> void:
+	page("settings")
+	var r := page_area()
+	var done := heading("الإعدادات", func():
+		if settings_return == "paused":
+			state = "paused"
+			layout_ui()
+		else: show_lobby(), r)
+	var w := 474.0 if tv else r.size.x
+	var x := r.position.x + (28 if tv else 0)
+	var y := r.position.y + (117 if tv else 78)
+	var step := 76.0 if tv else 66.0
+	menu_text(modal, "الصوت", Rect2(x, y, w - 12, 42), 25, Summit.MINT, HORIZONTAL_ALIGNMENT_RIGHT)
+	for i in range(2):
+		var id := "MusicVolume" if i == 0 else "EffectsVolume"
+		var vol := music_volume if i == 0 else effects_volume
+		var b := choice_row("الموسيقى" if i == 0 else "المؤثرات", "%d٪" % roundi(vol * 100), Rect2(x, y + 42 + step * i, w, step), func():
+			var next := 0.0 if vol > 0.95 else snappedf(vol + 0.1, 0.1)
+			if i == 0: music_volume = next
+			else: effects_volume = next
+			apply_audio()
+			save_options()
+			show_settings(id), -1)
+		b.name = id
+		for k in range(10):
+			box(b, Rect2(108 + k * 17, b.size.y / 2 - 9, 12, 18), Summit.GOLD if k < roundi(vol * 10) else Color("234270"), Color.TRANSPARENT, 3)
 	if tv:
-		sky_hint("الريموت جاهز للّعب\nالأسهم للتحرّك • رجوع للاستراحة", Rect2(x, y + 208, w, 90), 22)
-		x += w + 36
-	else: y += 190
-	label(modal, "اللعب والتحكم", Rect2(x, y, w, 38), 27)
-	button(modal, "المؤثرات: " + ("خفيفة" if low_detail else "كاملة"), Rect2(x, y + 40, w, 58), func(): low_detail = not low_detail; save_options(); show_settings())
+		Summit.mode_art(modal, 5, Vector2(x + 68, y + 257), 102)
+		menu_text(modal, "بالريموت", Rect2(x, y + 250, w - 12, 54), 33, Summit.MINT, HORIZONTAL_ALIGNMENT_RIGHT)
+		menu_text(modal, "تحرّك بالأسهم واضغط رجوع للاستراحة", Rect2(x, y + 312, w - 12, 46), 24, Summit.MIST, HORIZONTAL_ALIGNMENT_RIGHT)
+		x = r.end.x - w - 28
+	else: y += 193
+	menu_text(modal, "اللعب والتحكّم", Rect2(x, y, w - 12, 42), 25, Summit.MINT, HORIZONTAL_ALIGNMENT_RIGHT)
+	y += 42
+	choice_row("الحركة والمؤثرات", "خفيفة" if low_detail else "كاملة", Rect2(x, y, w, step), func():
+		low_detail = not low_detail
+		save_options()
+		show_settings("Effects"), -1).name = "Effects"
 	if tv:
-		var quality_text := "الجودة: تلقائية حتى " + ("1080p" if tv_native_resolution or tv_balanced_resolution else "720p") if player_count > 1 else "دقة التلفاز: " + ("دقة الشاشة" if tv_native_resolution else "1080p" if tv_balanced_resolution else "720p")
-		button(modal, quality_text, Rect2(x, y + 122, w, 58), func():
+		var size_text := "تلقائية حتى " + ("1080p" if tv_native_resolution or tv_balanced_resolution else "720p") if player_count > 1 else ("دقة الشاشة" if tv_native_resolution else "1080p" if tv_balanced_resolution else "720p")
+		choice_row("دقة التلفاز", size_text, Rect2(x, y + step, w, step), func():
 			if player_count > 1:
 				var balanced := tv_native_resolution or tv_balanced_resolution
-				tv_native_resolution = false; tv_balanced_resolution = not balanced
-			elif tv_native_resolution: tv_native_resolution = false; tv_balanced_resolution = false
+				tv_native_resolution = false
+				tv_balanced_resolution = not balanced
+			elif tv_native_resolution:
+				tv_native_resolution = false
+				tv_balanced_resolution = false
 			elif tv_balanced_resolution: tv_native_resolution = true
 			else: tv_balanced_resolution = true
-			apply_render_quality(); save_options(); layout_ui())
-		button(modal, "عرض FPS: " + ("مفعّل" if showing_perf else "مغلق"), Rect2(x, y + 194, w, 58), func(): toggle_performance(); show_settings()).name = "PerformanceToggle"
+			save_options()
+			layout_ui()
+			focus_button("Quality"), -1).name = "Quality"
+		choice_row("عرض FPS", "مفعّل" if showing_perf else "مغلق", Rect2(x, y + step * 2, w, step), func():
+			toggle_performance()
+			show_settings("PerformanceToggle"), -1).name = "PerformanceToggle"
 	else:
-		button(modal, "التحكم: " + ("ميلان وسحب" if tilt_enabled else "سحب فقط"), Rect2(x, y + 112, w, 58), show_control_settings)
-		button(modal, "الاهتزاز: " + ("مفعّل" if haptics else "مغلق"), Rect2(x, y + 184, w, 58), func(): haptics = not haptics; save_options(); show_settings())
-	button(modal, "سرعة اللعب: " + GamePace.NAMES[game_speed], Rect2(x, y + (266 if tv else 256), w, 58), func(): speed_return = "settings"; show_speed_options())
-	var update_rect := Rect2(r.position.x, r.end.y - 136, r.size.x, 56)
-	var done_rect := Rect2(r.position.x, r.end.y - 64, r.size.x, 64)
-	if tv:
-		update_rect = Rect2(r.position.x, r.end.y - 108, w, 84)
-		done_rect = Rect2(x, r.end.y - 108, w, 84)
-	button(modal, "تحديث اللعبة عبر GitHub", update_rect, show_updates)
-	button(modal, "تم", done_rect, func():
-		if settings_return == "paused": state = "paused"; layout_ui()
-		else: show_lobby(), true).grab_focus()
+		button(modal, "التحكم: " + ("ميلان وسحب" if tilt_enabled else "سحب فقط"), Rect2(x, y + step, w, step), show_control_settings, false, "row").name = "Controls"
+		choice_row("الاهتزاز", "مفعّل" if haptics else "مغلق", Rect2(x, y + step * 2, w, step), func():
+			haptics = not haptics
+			save_options()
+			show_settings("Haptics"), -1).name = "Haptics"
+	choice_row("سرعة اللعب", GamePace.NAMES[game_speed], Rect2(x, y + step * 3, w, step), func(): speed_return = "settings"; show_speed_options(), -1).name = "SettingsSpeed"
+	mini_link("تحديث اللعبة عبر GitHub", 8, Rect2(r.position.x + (47 if tv else 5), r.end.y - 97, w - 10, 64), show_updates).name = "Updates"
+	if keep.is_empty(): done.grab_focus()
+	else: focus_button(keep)
 
 func show_speed_options() -> void:
-	state = "speed_select"
-	clear_modal(); hud.hide()
-	for view in views: view.hide()
-	var r := centered_sheet(696)
-	box(modal, r, MENU_CREAM)
-	label(modal, "سرعة اللعب", Rect2(r.position + Vector2(20, 24), Vector2(r.size.x - 40, 64)), 36)
-	label(modal, "اختر إيقاع الحركة والقفز والعقبات", Rect2(r.position + Vector2(24, 94), Vector2(r.size.x - 48, 36)), 18)
-	var descriptions := ["وقت أكبر لاختيار الأرضية التالية", "الإيقاع المعتاد للمغامرة", "قفز وتنقّل أسرع لتحدٍّ أكبر", "أسرع بنسبة ٥٠٪ من الإيقاع المعتاد", "ضعف السرعة • يحتاج تركيزًا أعلى"]
-	for chosen in range(GamePace.RATES.size()):
-		var text: String = GamePace.NAMES[chosen] + " • %d٪" % roundi(GamePace.RATES[chosen] * 100) + (" ✓" if game_speed == chosen else "")
-		var choice := button(modal, text, Rect2(r.position + Vector2(24, 138 + chosen * 74), Vector2(r.size.x - 48, 50)), func():
-			game_speed = chosen; save_options(); show_speed_options(), game_speed == chosen)
-		choice.name = "GameSpeed%d" % chosen
-		choice.accessibility_name = text
-		choice.accessibility_description = descriptions[chosen]
-		choice.tooltip_text = descriptions[chosen]
-		if game_speed == chosen: choice.grab_focus()
-	label(modal, "تُطبّق عند بدء المرحلة • نفس السرعة للجميع\nارتفاع القفزة ثابت، والعدّ التنازلي لا يتغيّر", Rect2(r.position + Vector2(24, 514), Vector2(r.size.x - 48, 64)), 17)
-	button(modal, "رجوع", Rect2(r.position + Vector2(24, r.size.y - 84), Vector2(r.size.x - 48, 56)), return_from_speed_options)
+	page("speed_select")
+	var r := page_area()
+	heading("سرعة اللعب", return_from_speed_options, r)
+	var x := 685.0 if tv else r.position.x
+	var w := 465.0 if tv else r.size.x
+	var step := 81 if tv else 79
+	var y := r.position.y + (94 if tv else 139)
+	var descriptions := ["وقت أطول لاختيار الأرضية", "إيقاع المغامرة المعتاد", "حركة وقفز أسرع", "أسرع بمقدار النصف", "ضعف السرعة العادية"]
+	for i in range(GamePace.RATES.size()):
+		var rate := "%d٪" % roundi(GamePace.RATES[i] * 100)
+		var choice := choice_row(GamePace.NAMES[i], rate, Rect2(x, y + i * step, w, step - 3), func():
+			game_speed = i
+			save_options()
+			show_speed_options(), 7 if game_speed == i else -1, game_speed == i)
+		choice.name = "GameSpeed%d" % i
+		choice.accessibility_description = rate + "، " + descriptions[i]
+		if i == game_speed: choice.grab_focus()
+	if tv:
+		preview_team(Vector2(355,393), 242, 1, costume, backpack)
+		menu_text(modal, descriptions[game_speed], Rect2(98, 477, 510, 68), 30, Summit.MINT)
+	else:
+		menu_text(modal, descriptions[game_speed], Rect2(x, r.position.y + 85, w, 45), 23, Summit.MINT)
+	menu_text(modal, "تبدأ السرعة الجديدة في الجولة القادمة\nيبقى ارتفاع القفزة ثابتًا", Rect2(x, r.end.y - 111, w, 82), 21, Summit.MIST)
 
 func return_from_speed_options() -> void:
-	if speed_return == "setup": show_play_setup()
+	if speed_return == "setup":
+		show_play_setup()
+		focus_button("SetupSpeed")
 	elif speed_return == "mode_select": show_play_modes()
-	else: show_settings()
+	else: show_settings("SettingsSpeed")
 
 func reset_control_defaults() -> void:
 	tilt_enabled = true
@@ -1275,24 +1380,33 @@ func reset_control_defaults() -> void:
 	recenter_tilt()
 	save_options()
 
-func show_control_settings() -> void:
-	state = "controls"
-	clear_modal(); hud.hide()
-	for v in views: v.hide()
+func show_control_settings(keep := "") -> void:
+	page("controls")
 	var r := menu_rect
-	box(modal, r, MENU_CREAM, Color("f3d080"), 30)
-	label(modal, "تحرّك على راحتك", Rect2(r.position + Vector2(20, 24), Vector2(r.size.x - 40, 64)), 36)
-	label(modal, "كل شيء جاهز من أول تشغيل
-يتوسّط الميلان تلقائيًا عند البدء والاستئناف", Rect2(r.position + Vector2(20, 100), Vector2(r.size.x - 40, 68)), 18)
-	button(modal, "طريقة التحكم: " + ("ميلان وسحب" if tilt_enabled else "سحب فقط"), Rect2(r.position + Vector2(20, 188), Vector2(r.size.x - 40, 64)), func(): tilt_enabled = not tilt_enabled; recenter_tilt(); save_options(); show_control_settings())
-	var sensitivity := button(modal, "حساسية الميلان: " + CONTROL_NAMES[tilt_sensitivity], Rect2(r.position + Vector2(20, 262), Vector2(r.size.x - 40, 64)), func(): tilt_sensitivity = (tilt_sensitivity + 1) % 3; save_options(); show_control_settings())
-	sensitivity.disabled = not tilt_enabled
-	button(modal, "حساسية السحب: " + CONTROL_NAMES[drag_sensitivity], Rect2(r.position + Vector2(20, 336), Vector2(r.size.x - 40, 64)), func(): drag_sensitivity = (drag_sensitivity + 1) % 3; save_options(); show_control_settings())
-	var invert := button(modal, "عكس اتجاه الميلان: " + ("نعم" if tilt_inverted else "لا"), Rect2(r.position + Vector2(20, 410), Vector2(r.size.x - 40, 64)), func(): tilt_inverted = not tilt_inverted; save_options(); show_control_settings())
-	invert.disabled = not tilt_enabled
-	label(modal, "السحب يأخذ الأولوية أثناء لمس الشاشة", Rect2(r.position + Vector2(20, 481), Vector2(r.size.x - 40, 36)), 18)
-	button(modal, "استعادة التحكم الافتراضي", Rect2(r.position + Vector2(25, r.size.y - 150), Vector2(r.size.x - 50, 64)), func(): reset_control_defaults(); show_control_settings())
-	button(modal, "تم", Rect2(r.position + Vector2(25, r.size.y - 82), Vector2(r.size.x - 50, 64)), show_settings, true).grab_focus()
+	var back := heading("التحكّم", func(): show_settings("Controls"), r)
+	var x := r.position.x
+	var w := r.size.x
+	var y := r.position.y + 180
+	menu_text(modal, "عند لمس الشاشة تتحكّم بالسحب.\nيتوسّط الميلان عند البدء والاستئناف.", Rect2(x, y - 88, w, 74), 22, Summit.MIST)
+	var items := ["طريقة التحكم", "حساسية الميلان", "حساسية السحب", "عكس الميلان"]
+	var values := ["ميلان وسحب" if tilt_enabled else "سحب فقط", CONTROL_NAMES[tilt_sensitivity], CONTROL_NAMES[drag_sensitivity], "نعم" if tilt_inverted else "لا"]
+	for i in range(items.size()):
+		var entry := choice_row(items[i], values[i], Rect2(x, y + i * 79, w, 78), func():
+			match i:
+				0:
+					tilt_enabled = not tilt_enabled
+					recenter_tilt()
+				1: tilt_sensitivity = (tilt_sensitivity + 1) % 3
+				2: drag_sensitivity = (drag_sensitivity + 1) % 3
+				3: tilt_inverted = not tilt_inverted
+			save_options()
+			show_control_settings("Sensor%d" % i), -1)
+		entry.name = "Sensor%d" % i
+		entry.disabled = not tilt_enabled and i in [1,3]
+		if entry.disabled: entry.modulate = Color("7f8eac")
+	button(modal, "استعادة التحكم الافتراضي", Rect2(x, r.end.y - 111, w, 74), func(): reset_control_defaults(); show_control_settings())
+	if keep.is_empty(): back.grab_focus()
+	else: focus_button(keep)
 
 func show_finish() -> void:
 	state = "finish"
@@ -1313,45 +1427,37 @@ func show_endless_finish() -> void:
 	play_sound("rescue")
 	build_finish()
 
+func finish_buttons(r: Rect2, title: String, go: Callable) -> void:
+	button(modal, title, Rect2(r.position + Vector2(28, 466), Vector2(r.size.x - 56, 106)), go, true).grab_focus()
+	mini_link("الرئيسية", 8, Rect2(r.position + Vector2(100, 586), Vector2(r.size.x - 200, 64)), show_lobby)
+
 func build_endless_finish() -> void:
-	clear_modal()
-	var r := centered_sheet(654)
-	box(modal, r, Color("fff9e9"), Color("f3d080"), 30)
-	label(modal, "انتهت المحاولة", Rect2(r.position + Vector2(10, 35), Vector2(r.size.x - 20, 65)), 35)
-	Summit.ledge(modal, r.position + Vector2(r.size.x / 2, 340 if model.endless else 350), 202)
-	illustration = portrait(modal, costume, r.position + Vector2(r.size.x / 2, 230), 220)
-	label(modal, "ارتفاعك %d\nأفضل ارتفاع %d" % [model.endless_score, endless_best], Rect2(r.position + Vector2(10, 375), Vector2(r.size.x - 20, 110)), 28)
-	button(modal, "حاول مجددًا", Rect2(r.position + Vector2(25, r.size.y - 162), Vector2(r.size.x - 50, 64)), start_race, true).grab_focus()
-	button(modal, "الرئيسية", Rect2(r.position + Vector2(25, r.size.y - 82), Vector2(r.size.x - 50, 54)), show_lobby)
+	var r := intermission("انتهت المحاولة", "ارتفاعك %d\nأفضل ارتفاع %d" % [model.endless_score, endless_best], costume, backpack, false)
+	finish_buttons(r, "حاول مجددًا", start_race)
 
 func build_finish() -> void:
 	if model.endless:
 		build_endless_finish()
 		return
-	clear_modal()
-	var r := centered_sheet(654)
-	box(modal, r, Color("fff9e9"), Color("f3d080"), 30)
 	var winner := 0
 	var tie := false
+	var best := INF
 	if player_count > 1:
-		var best := INF
 		for i in range(player_count):
 			var t: float = model.players[i].finish
 			if t < 0: continue
-			if t < best - 0.001: best = t; winner = i; tie = false
+			if t < best - 0.001:
+				best = t
+				winner = i
+				tie = false
 			elif absf(t - best) < 0.001: tie = true
-
-	label(modal, "نجحنا معًا!" if model.cooperative else ("عالم مكتمل!" if level % 3 == 2 else ("وصلتما معًا!" if tie else "وصلنا إلى القمّة!")), Rect2(r.position + Vector2(10, 30), Vector2(r.size.x - 20, 65)), 34)
-	Summit.ledge(modal, r.position + Vector2(r.size.x / 2, 340 if model.endless else 350), 202)
-	illustration = portrait(modal, player_outfits[winner] if player_count > 1 else costume, r.position + Vector2(r.size.x / 2, 233), 235, Wardrobe.VICTORY_FRAME, player_packs[winner] if player_count > 1 else backpack)
+	var title := "نجحنا معًا!" if model.cooperative else ("عالم مكتمل!" if level % 3 == 2 else "وصلنا إلى القمّة!")
 	var detail := "النجوم %d    •    الزهور %d من ٣" % [model.players[winner].stars, model.players[winner].secrets.size()]
-	if player_count > 1: detail = ("تعاون رائع!" if model.cooperative else ("تعادل جميل" if tie else "فاز اللاعب %d" % (winner + 1))) + "\n%.2f ثانية" % (model.elapsed / pace.rate())
-	label(modal, detail, Rect2(r.position + Vector2(10, 389), Vector2(r.size.x - 20, 89)), 28)
-	var title := "المرحلة التالية  ▶"
-	if level % 3 == 2: title = "العالم التالي  ▶"
-	if level == Worlds.COUNT - 1: title = "رحلة جديدة  ▶"
-	button(modal, title, Rect2(r.position + Vector2(25, r.size.y - 162), Vector2(r.size.x - 50, 64)), advance_adventure, true).grab_focus()
-	button(modal, "الرئيسية", Rect2(r.position + Vector2(25, r.size.y - 82), Vector2(r.size.x - 50, 54)), show_lobby)
+	if player_count > 1:
+		detail = ("تعاون رائع!" if model.cooperative else ("تعادل جميل" if tie else "فاز اللاعب %d" % (winner + 1))) + "\n%.2f ثانية" % (model.elapsed / pace.rate())
+	var r := intermission(title, detail, player_outfits[winner] if player_count > 1 else costume, player_packs[winner] if player_count > 1 else backpack, true)
+	var next := "العالم التالي" if level % 3 == 2 else "المرحلة التالية"
+	finish_buttons(r, "رحلة جديدة" if level == Worlds.COUNT - 1 else next, advance_adventure)
 
 func save_journey() -> void:
 	if player_count == 1 and not endless_mode and state in ["racing", "paused", "countdown"] and not demo:
@@ -1563,52 +1669,75 @@ func move_drag(dx: float) -> void:
 	drag_target = clampf(drag_target + dx * CONTROL_GAINS[drag_sensitivity] / maxf(0.01, stages[0].scale.x), 24, Model.WIDTH - 24)
 
 func show_worlds() -> void:
+	page("worlds")
+	var r := page_area()
+	if not tv:
+		var span := minf(canvas_size.y - safe_top - safe_bottom, 943)
+		r.position.y -= (span - r.size.y) / 2
+		r.size.y = span
+	var back := heading("عوالم آدم", return_to_play_menu, r)
+	var content: Control = modal
+	var step := 155.0
+	var width := r.size.x - 20
+	var top := 0.0
 	if tv:
-		show_tv_worlds()
-		return
-	hud.hide()
-	for view in views: view.hide()
-	state = "worlds"
-	clear_modal()
-	var r := menu_rect
-	box(modal, r, Color("fff9e9"), Color("f3d080"), 30)
-	label(modal, "عوالم آدم", Rect2(r.position + Vector2(10, 8), Vector2(r.size.x - 20, 52)), 36)
-	label(modal, Worlds.NAMES[level], Rect2(r.position + Vector2(10, 56), Vector2(r.size.x - 20, 30)), 19, Summit.RIBBON)
-	var scroll := ScrollContainer.new()
-	scroll.name = "WorldScroll"
-	scroll.position = r.position + Vector2(12, 94)
-	scroll.size = Vector2(r.size.x - 24, r.size.y - 192)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.follow_focus = true
-	modal.add_child(scroll)
-	var content := Control.new()
-	content.custom_minimum_size = Vector2(r.size.x - 42, Worlds.WORLDS.size() * 150)
-	scroll.add_child(content)
-	for world in range(Worlds.WORLDS.size()):
-		var y := world * 150.0
-		var row_w := content.custom_minimum_size.x
-		var band := box(content, Rect2(3, y + 3, row_w - 7, 139), Summit.WORLDS[world], Summit.MINT if world == level / 3 else Color.TRANSPARENT, 16)
-		band.name = "World%d" % world
-		island(content, world, Rect2(6, y + 6, 108, 132))
-		label(content, Worlds.WORLDS[world], Rect2(114, y + 7, row_w - 130, 43), 28)
-		for chapter in range(3):
-			var width := (row_w - 130) / 3
-			chapter_button(content, world * 3 + chapter, Rect2(114 + chapter * width, y + 60, width - 11, 64))
-	scroll.set_deferred("scroll_vertical", (level / 3) * 150)
-	var back := button(modal, "رجوع", Rect2(r.position + Vector2(25, r.size.y - 85), Vector2(r.size.x - 50, 58)), return_to_play_menu)
-	var current := content.get_node("Stage%d" % level) as Button
-	if current.disabled: back.grab_focus()
-	else: current.grab_focus()
+		step = 224.0
+		top = 188
+		for i in range(4):
+			var a := Vector2(192 + i * step, top + (93 if i % 2 == 0 else 0))
+			Summit.course_line(modal, a, a + Vector2(step, -93 if i % 2 == 0 else 93), 35)
+	else:
+		var scroll := ScrollContainer.new()
+		scroll.name = "WorldScroll"
+		scroll.position = r.position + Vector2(3, 95)
+		scroll.size = Vector2(r.size.x - 6, r.size.y - 162)
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_NEVER
+		scroll.follow_focus = true
+		modal.add_child(scroll)
+		content = Control.new()
+		content.custom_minimum_size = Vector2(width, step * 5 + 2)
+		scroll.add_child(content)
+		for i in range(4):
+			var a := Vector2(95 if i % 2 == 0 else width - 95, step * i + 77)
+			Summit.course_line(content, a, Vector2(width - a.x, a.y + step), 0)
+		scroll.set_deferred("scroll_vertical", maxi(0, (level / 3) * int(step) - 82))
+	var controls: Array[Button] = []
+	for i in range(5):
+		var y := top + (93 if i % 2 == 0 else 0) if tv else i * step
+		var center: float = 192.0 + i * step if tv else (width - 134 if i % 2 == 0 else 134)
+		var pos := Vector2(center - 106, y - 80) if tv else Vector2(8 if i % 2 == 0 else width - 166, y + 2)
+		var hub := island(content, i, Rect2(pos, Vector2(212, 241) if tv else Vector2(158, 151)))
+		hub.name = "World%d" % i
+		if i * 3 > unlocked and (not tv or player_count == 1): hub.modulate = Color("b0bbd7")
+		menu_text(content, Worlds.WORLDS[i], Rect2(center - 110, y + (163 if tv else 3), 220, 47), 32, Summit.GOLD if level / 3 == i else Summit.PAPER)
+		var d := 59.0 if tv else 66.0
+		for j in range(3):
+			var at := Vector2(center + (j - 1) * (d + 11) - d / 2, y + (223 if tv else 55))
+			controls.append(chapter_button(content, i * 3 + j, Rect2(at, Vector2.ONE * d)))
+	# A continuous D-pad path across staggered TV islands, vertical hops on touch.
+	for i in range(controls.size()):
+		var b := controls[i]
+		if i > 0: b.focus_neighbor_left = b.get_path_to(controls[i - 1])
+		if i < 14: b.focus_neighbor_right = b.get_path_to(controls[i + 1])
+		if not tv:
+			if i >= 3: b.focus_neighbor_top = b.get_path_to(controls[i - 3])
+			if i < 12: b.focus_neighbor_bottom = b.get_path_to(controls[i + 3])
+	var line := Rect2(r.position.x, r.end.y - 58, r.size.x, 54)
+	var caption := menu_text(modal, Worlds.title(level), line, 28, Summit.MINT)
+	for i in range(15):
+		controls[i].focus_entered.connect(func(): caption.text = Worlds.title(i))
+	if controls[level].disabled: back.grab_focus()
+	else: controls[level].grab_focus()
 
 func chapter_button(parent: Control, id: int, rect: Rect2) -> Button:
-	var choice := button(parent, str(id % 3 + 1), rect, func(): level = id; return_to_play_menu(), id == level)
+	var choice := button(parent, str(id % 3 + 1), rect, func(): level = id; return_to_play_menu(), id == level, "orbit")
 	choice.name = "Stage%d" % id
 	choice.disabled = (not tv or player_count == 1) and id > unlocked
 	choice.accessibility_name = Worlds.NAMES[id]
 	choice.accessibility_description = "مقفلة" if choice.disabled else ("المرحلة المختارة" if id == level else "متاحة")
-	choice.tooltip_text = choice.accessibility_name
 	if choice.disabled or id == level:
-		Summit.mark(choice, choice.disabled, 22 if tv else 26)
+		Summit.mark(choice, choice.disabled, 24)
 	return choice
 
 func select_music() -> void:
@@ -1623,111 +1752,111 @@ func reward_stars() -> int:
 	return total
 
 func show_wardrobe(reset: bool = false) -> void:
-	if reset: preview_outfit = costume; preview_pack = backpack
-	state = "wardrobe"; hud.hide()
-	for view in views: view.hide()
-	clear_modal()
-	var r := Rect2(72, 126, 1136, 532) if tv else menu_rect
-	menu_title("اختر لبس آدم", Rect2(r.position.x, r.position.y - (84 if tv else 0), r.size.x, 72), 48)
-	var height := 240.0 if tv else minf(215, (r.size.y - 292) / 2)
-	var columns := 4 if tv else 2
-	var width := (r.size.x - 18 * (columns - 1)) / columns
+	if reset:
+		preview_outfit = costume
+		preview_pack = backpack
+	page("wardrobe")
+	var r := page_area()
+	heading("لبس آدم", return_to_play_menu, r)
+	var stars := reward_stars()
+	var x := 640.0 if tv else r.position.x
+	var w := 498.0 if tv else r.size.x
+	var y := r.end.y - (441 if tv else 345)
+	var height := 355.0 if tv else minf(330, (y - r.position.y - 77) * 0.76)
+	var feet := Vector2(352, 512) if tv else Vector2(canvas_size.x / 2, y - height * 0.3)
+	preview_team(feet, height, 1, preview_outfit, preview_pack)
+	menu_text(modal, Wardrobe.OUTFITS[preview_outfit], Rect2(x, y - 8, w, 57), 34)
+	var gap := w / 4
+	var swatches: Array[Button] = []
 	for id in range(4):
-		var x := r.position.x + (id % columns) * (width + 18)
-		var y := r.position.y + (0 if tv else 82) + (id / columns) * (height + 18)
-		var open: bool = reward_stars() >= Wardrobe.OUTFIT_COST[id]
-		var choice := button(modal, "", Rect2(x, y, width, height), func(): preview_outfit = id; show_wardrobe(), id == preview_outfit)
-		choice.name = "Outfit%d" % id; choice.accessibility_name = Wardrobe.OUTFITS[id]
-		for kind in ["normal", "hover", "pressed"]:
-			var skin := choice.get_theme_stylebox(kind) as StyleBoxFlat
-			skin.bg_color = Summit.OUTFITS[id].lightened(0.14 if kind == "hover" else 0)
-			skin.border_color = Summit.HONEY if id == preview_outfit else Summit.INK
-			skin.set_border_width_all(6 if id == preview_outfit else 3)
-		if not open or id == preview_outfit: Summit.mark(choice, not open, 36, true)
-		var art_h := height - 64
-		Summit.ledge(choice, Vector2(width / 2, art_h + 5), 105)
-		portrait(choice, id, Vector2(width / 2, art_h / 2 + 5), art_h, 0, preview_pack)
-		var caption: String = Wardrobe.OUTFITS[id] if open else "تحتاج %d نجمة" % Wardrobe.OUTFIT_COST[id]
-		choice.accessibility_description = caption
-		label(choice, caption, Rect2(8, height - 42, width - 16, 33), 23 if tv else 19)
-		if id == preview_outfit: choice.grab_focus()
-	var bottom := r.end.y
-	var controls_w := 494.0 if tv else r.size.x
-	var controls_x := (canvas_size.x - controls_w) / 2
-	button(modal, Wardrobe.PACKS[preview_pack], Rect2(controls_x, bottom - 218, controls_w, 64), func(): preview_pack = (preview_pack + 1) % 3; show_wardrobe())
-	var allowed: bool = reward_stars() >= Wardrobe.OUTFIT_COST[preview_outfit] and reward_stars() >= Wardrobe.PACK_COST[preview_pack]
-	var wear := button(modal, "اعتمد اللبس" if allowed else "تحتاج نجومًا أكثر", Rect2(controls_x, bottom - 144, controls_w, 70), func():
+		var open: bool = stars >= Wardrobe.OUTFIT_COST[id]
+		var at := Vector2(x + (id + 0.5) * gap - 40, y + 63)
+		var b := button(modal, "", Rect2(at, Vector2(80,80)), func(): preview_outfit = id; show_wardrobe(), id == preview_outfit, "swatch")
+		b.name = "Outfit%d" % id
+		if id > 0:
+			b.focus_neighbor_left = b.get_path_to(swatches[id - 1])
+			swatches[id - 1].focus_neighbor_right = swatches[id - 1].get_path_to(b)
+		swatches.append(b)
+		b.accessibility_name = Wardrobe.OUTFITS[id]
+		b.accessibility_description = "متاح" if open else "تحتاج %d نجمة" % Wardrobe.OUTFIT_COST[id]
+		var skin := b.get_theme_stylebox("normal") as StyleBoxFlat
+		skin.bg_color = Summit.OUTFITS[id]
+		skin.set_border_width_all(0)
+		Summit.icon(b, 2, Vector2(40,40), 47, Summit.INK)
+		if not open or id == preview_outfit: Summit.mark(b, not open, 31)
+		if id == preview_outfit: b.grab_focus()
+	var bag := choice_row("الحقيبة", Wardrobe.PACKS[preview_pack], Rect2(x, y + 162, w, 65), func():
+		preview_pack = (preview_pack + 1) % 3
+		show_wardrobe()
+		focus_button("Bag"), 9)
+	bag.name = "Bag"
+	bag.focus_neighbor_top = bag.get_path_to(swatches[preview_outfit])
+	for swatch in swatches: swatch.focus_neighbor_bottom = swatch.get_path_to(bag)
+	var price := maxi(Wardrobe.OUTFIT_COST[preview_outfit], Wardrobe.PACK_COST[preview_pack])
+	var allowed := stars >= price
+	if tv or not allowed:
+		menu_text(modal, "جمعت %d نجمة" % stars if allowed else "ينقصك %d نجمة" % (price - stars), Rect2(x, y + 228, w, 36), 22, Summit.GOLD)
+	var wear := button(modal, "اعتمد اللبس" if allowed else ("الحقيبة مقفلة" if stars < Wardrobe.PACK_COST[preview_pack] else "اللبس مقفل"), Rect2(x + 36, r.end.y - (114 if tv else 79), w - 72, 100 if tv else 79), func():
 		if reward_stars() < Wardrobe.OUTFIT_COST[preview_outfit] or reward_stars() < Wardrobe.PACK_COST[preview_pack]: return
-		costume = preview_outfit; backpack = preview_pack; save_options(); return_to_play_menu(), true)
+		costume = preview_outfit
+		backpack = preview_pack
+		save_options()
+		return_to_play_menu(), allowed)
 	wear.name = "WearOutfit"
 	wear.disabled = not allowed
-	button(modal, "رجوع", Rect2(controls_x, bottom - 64, controls_w, 64), return_to_play_menu)
-
-func sky_hint(text: String, rect: Rect2, font_size: int) -> void:
-	var width := minf(rect.size.x, ceilf(FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x) + 40)
-	var surface := box(modal, Rect2(rect.get_center().x - width * 0.5, rect.position.y, width, rect.size.y), Color("103951eb"), Color.TRANSPARENT, 16)
-	label(surface, text, Rect2(Vector2.ZERO, surface.size), font_size, Summit.PAPER)
-
-func selection_surface(title: String, subtitle: String, next_state: String) -> void:
-	state = next_state
-	clear_modal(); hud.hide()
-	for view in views: view.hide()
-	menu_title(title, Rect2(72, 22, 1136, 74), 52)
-	label(modal, subtitle, Rect2(90, 98, 1100, 38), 23)
-	sky_hint("تنقّل بالأسهم واضغط زر الاختيار للتأكيد", Rect2(90, 654, 1100, 41), 21)
-	queue_redraw()
-
-func show_tv_lobby() -> void:
-	state = "lobby"; clear_modal(); hud.hide()
-	for view in views: view.hide()
-	home_scene(Rect2(241, 29, 438, 146), Vector2(416, 588), 312, 496)
-	menu_action("لاعب واحد", "مراحل أو صعود لا نهائي", Rect2(697, 148, 498, 119), func(): enter_play_setup(1), 0, true).grab_focus()
-	menu_action("لاعبان", "٢ إلى ٤ لاعبين • سباق أو تعاون", Rect2(697, 282, 498, 119), func(): enter_play_setup(2), 6)
-	home_links(697, 423, 498)
-	sky_hint("تنقّل بالأسهم واضغط زر الاختيار للبدء", Rect2(688, 515, 516, 43), 22)
-	queue_redraw()
-
-func cycle_multiplayer_mode() -> void:
-	if surprise_mode:
-		surprise_mode = false
-		cooperative = false
-	elif cooperative:
-		cooperative = false
-		surprise_mode = true
-	else:
-		cooperative = true
-		surprise_mode = false
-	save_options()
-	show_play_setup()
+	if not allowed:
+		wear.add_theme_color_override("font_disabled_color", Summit.PAPER)
+		Summit.mark(wear, true, 35)
+		wear.get_node("Locked").position = Vector2(wear.size.x * 0.5 + 99, wear.size.y * 0.5 - 17.5)
 
 func show_players(focus_index: int = -1) -> void:
-	selection_surface("رفاق المغامرة", "اختاروا اللبس والحقيبة وأداة التحكّم لكل لاعب", "players")
+	page("players")
+	heading("رفاق المغامرة", return_to_play_menu, page_area())
 	var controls: Array[Button] = []
+	var gap := minf(340, 1136.0 / player_count)
 	for i in range(player_count):
-		var width := minf(400, 1120.0 / player_count - 16)
-		var x := (1280 - (width + 16) * player_count + 16) / 2 + i * (width + 16)
-		var card := box(modal, Rect2(x, 153, width, 408), Summit.OUTFITS[player_outfits[i]], Summit.INK, 24)
-		card.name = "Racer%d" % i
-		label(card, "اللاعب %d" % (i + 1), Rect2(0, 10, width, 36), 24)
-		Summit.ledge(card, Vector2(width / 2, 194), 139)
-		var avatar := portrait(card, player_outfits[i], Vector2(width / 2, 122), 144)
-		Wardrobe.style(avatar, player_outfits[i], player_packs[i])
-		for category in range(2):
-			var names := [Wardrobe.OUTFITS, Wardrobe.PACKS]
-			var values := [player_outfits, player_packs]
-			var idx := i * 3 + category
-			controls.append(button(modal, names[category][values[category][i]], Rect2(x + 12, 386 + category * 56, width - 24, 43), func():
-				values[category][i] = (values[category][i] + 1) % names[category].size()
-				if i == 0: costume = player_outfits[0]; backpack = player_packs[0]
-				save_options(); show_players(idx)))
-		controls.append(button(modal, "ريموت" if remote_player == i else ("يد متصلة" if slots[i] in Input.get_connected_joypads() else "يد تحكم"), Rect2(x + 12, 500, width - 24, 46), func():
-			remote_player = -1 if remote_player == i else i
-			save_options()
-			show_players(i * 3 + 2)))
-	var done := button(modal, "تم اختيار الملابس", Rect2(452, 579, 376, 65), return_to_play_menu, true)
+		var width := gap - 22
+		var x := 640 + (i - player_count * 0.5) * gap + 11
+		var center := x + width / 2
+		var group := Control.new()
+		group.name = "Racer%d" % i
+		group.position = Vector2(x, 119)
+		group.size = Vector2(width, 421)
+		group.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		modal.add_child(group)
+		menu_text(group, "اللاعب %d" % (i + 1), Rect2(0, -7, width, 45), 28, Summit.OUTFITS[player_outfits[i]])
+		Summit.ledge(group, Vector2(width / 2, 217), 204)
+		portrait(group, player_outfits[i], Vector2(width / 2, 129), 176, 0, player_packs[i])
+		for category in range(3):
+			var names := [Wardrobe.OUTFITS[player_outfits[i]], Wardrobe.PACKS[player_packs[i]], "ريموت" if remote_player == i else ("يد متصلة" if slots[i] in Input.get_connected_joypads() else "اضغط للانضمام")]
+			var index := i * 3 + category
+			var b := button(modal, names[category], Rect2(center - width / 2, 380 + category * 59, width, 53), func(): cycle_player_setting(i, category), false, "row")
+			b.name = "RacerChoice%d" % index
+			b.accessibility_name = "اللاعب %d، %s" % [i + 1, names[category]]
+			b.add_theme_font_size_override("font_size", 25)
+			if category == 2 and remote_player != i and not slots[i] in Input.get_connected_joypads():
+				Summit.icon(b, 12, Vector2(39,27), 43, Summit.MINT)
+				b.accessibility_description = "اضغط الزر السفلي في يد التحكم للانضمام"
+			else:
+				Summit.icon(b, [2,9,10][category], Vector2(36,27), 29, Summit.OUTFITS[player_outfits[i]])
+			controls.append(b)
+	var done := button(modal, "تم اختيار الملابس", Rect2(428, 578, 424, 100), return_to_play_menu, true)
 	done.name = "ConfirmRacers"
 	if focus_index >= 0 and focus_index < controls.size(): controls[focus_index].grab_focus()
 	else: done.grab_focus()
+
+func cycle_player_setting(i: int, category: int) -> void:
+	if category == 0:
+		player_outfits[i] = (player_outfits[i] + 1) % Wardrobe.OUTFITS.size()
+	elif category == 1:
+		player_packs[i] = (player_packs[i] + 1) % Wardrobe.PACKS.size()
+	else:
+		remote_player = -1 if remote_player == i else i
+	if i == 0:
+		costume = player_outfits[0]
+		backpack = player_packs[0]
+	save_options()
+	show_players(i * 3 + category)
 
 func island(parent: Node, world: int, rect: Rect2) -> TextureRect:
 	var preview := TextureRect.new()
@@ -1744,43 +1873,22 @@ func island(parent: Node, world: int, rect: Rect2) -> TextureRect:
 	preview.texture = atlas; parent.add_child(preview)
 	return preview
 
-func show_tv_worlds() -> void:
-	selection_surface("عوالم آدم", Worlds.NAMES[level], "worlds")
-	var current: Button
-	for world in range(5):
-		var x := 68.0 + world * 231
-		var card := box(modal, Rect2(x, 155, 218, 401), Summit.WORLDS[world], Summit.INK, 24)
-		card.name = "World%d" % world
-		var style := card.get_theme_stylebox("panel") as StyleBoxFlat
-		if level / 3 == world: style.border_color = Summit.HONEY
-		label(card, Worlds.WORLDS[world], Rect2(3, 9, 212, 48), 29)
-		island(card, world, Rect2(8, 61, 202, 241))
-		for chapter in range(3):
-			var id := world * 3 + chapter
-			var choice := chapter_button(modal, id, Rect2(x + 13 + chapter * 67, 473, 57, 57))
-			if level == id: current = choice
-	var back := button(modal, "رجوع", Rect2(478, 576, 324, 65), return_to_play_menu)
-	if current.disabled: back.grab_focus()
-	else: current.grab_focus()
-
 func show_updates() -> void:
-	state = "updates"; clear_modal(); hud.hide()
-	for view in views: view.hide()
-	var r := centered_sheet(696)
-	box(modal, r, Color("fff9e9"), Color.TRANSPARENT, 24)
-	label(modal, "تحديث اللعبة", Rect2(r.position + Vector2(20, 30), Vector2(r.size.x - 40, 65)), 34)
-	label(modal, "الإصدار الحالي " + updater.VERSION, Rect2(r.position + Vector2(20, 110), Vector2(r.size.x - 40, 45)), 22)
-	var message := label(modal, updater.status, Rect2(r.position + Vector2(30, 180), Vector2(r.size.x - 60, 140)), 23)
+	page("updates")
+	var r := centered_sheet(673)
+	var back := heading("تحديث اللعبة", func(): show_settings("Updates"), r)
+	menu_text(modal, "الإصدار الحالي " + updater.VERSION, Rect2(r.position + Vector2(10,135),Vector2(r.size.x - 20,70)), 33, Summit.MINT)
+	var message := menu_text(modal, updater.status, Rect2(r.position + Vector2(20,220), Vector2(r.size.x - 40,118)), 23)
 	message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var action := button(modal, "جارٍ العمل…" if updater.busy else ("تثبيت التحديث" if updater.install_ready else ("تنزيل التحديث" if not updater.asset.is_empty() else "تحقق من التحديثات")), Rect2(r.position + Vector2(25, 350), Vector2(r.size.x - 50, 64)), func():
+	var action := button(modal, "جارٍ العمل…" if updater.busy else ("تثبيت التحديث" if updater.install_ready else ("تنزيل التحديث" if not updater.asset.is_empty() else "تحقق من التحديثات")), Rect2(r.position + Vector2(20, 357), Vector2(r.size.x - 40, 107)), func():
 		if updater.install_ready: updater.install()
 		elif not updater.asset.is_empty():
 			if OS.get_name() == "Android": updater.download()
 			else: OS.shell_open(updater.RELEASES)
 		else: updater.check_update(), true)
 	action.disabled = updater.busy
-	var note := label(modal, "يتطلب الإنترنت. تثبيت Android يحتاج تأكيد النظام." if OS.get_name() == "Android" else "على هذا الجهاز تفتح التنزيلات في GitHub؛ iPhone يحتاج توزيع Apple.", Rect2(r.position + Vector2(30, 435), Vector2(r.size.x - 60, 88)), 18)
-	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	var back := button(modal, "رجوع", Rect2(r.position + Vector2(25, r.size.y - 90), Vector2(r.size.x - 50, 58)), show_settings)
+	var note := "يحتاج التثبيت إلى موافقة النظام" if OS.get_name() == "Android" else "التنزيل من GitHub لأندرويد. يحتاج الآيفون إلى نسخة موقّعة من Apple."
+	var info := label(modal, note, Rect2(r.position + Vector2(30,498), Vector2(r.size.x - 60,122)), 20, Summit.MIST)
+	info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	if updater.busy: back.grab_focus()
 	else: action.grab_focus()

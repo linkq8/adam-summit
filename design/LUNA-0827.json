@@ -1,0 +1,59 @@
+{
+  "tool": "Built-in image_gen",
+  "assets": [
+    {
+      "file": "assets/ui/luna-night.png",
+      "prompt": "Generate a single ultra-wide 16:9 landscape for a polished hand-illustrated 2D family platform video game's opening cinematic at magical BLUE HOUR. It is a real full bleed game BACKGROUND asset with no text, no title, no UI, no human character. Art direction: premium modern gouache children's adventure poster, dramatic atmospheric perspective, simplified hand-shaped silhouettes and big grouped painterly forms, beautiful textured edges, rich inky midnight ultramarine, deep lapis and glowing mint with small warm peach-orange lights. Magical observatory village above the clouds. Composition extremely important: HERO on LEFT. A very large warm ivory luminous circular full moon at X=30% Y=40% (diameter 50% image HEIGHT). Moon face is plain with subtle painterly pale amber crater patches; cut across a small part of its lower rim with one thin streak of vapor. Against the moon our character will later be jumping, leave it EMPTY. At the bottom and left edge there are sculpted sweeping rolling clouds like a wave of glowing turquoise moonlight; a whimsical little midnight-blue mountain cliff town with clustered sloped terracotta roofs and golden windows, a dreamlike round brass observatory dome with a telescope at x=10% y=65%, peaks silhouetted farther away, close ink navy and teal foliage in extreme left lower corner. A faint mint shooting star and short trail in the upper middle sky. Lots of AIR like a hand-painted animated film. Very important that the entire RIGHT 55% of this wide scene is quiet open velvety deep indigo gradient sky uninterrupted, just a handful of tiny golden and blue star flecks so that my live interface is readable there. The low line of clouds fades away behind at the very bottom right. No ribbons, no letters, no UI, no people, no character, no boats or balloons, no foreground platform. NOT 3D, not photoreal, not pixel art. Rich intentional color and premium crafted shapes like a timeless illustrated movie poster.",
+      "transparent_background": false
+    },
+    {
+      "file": "assets/ui/luna-portrait.png",
+      "prompt": "Redesign this original illustration as a TALL portrait 9:19 smartphone game background painting, fully recomposed for narrow phone screens. Preserve the painterly twilight gouache look and happy mood and palette. The FULL golden glowing moon is now at x=50% y=45% of frame, diameter exactly 62% of the WIDTH, completely round, plain creamy moon with pale gold crater shapes. Leave this moon empty, our jumping hero goes here later. The TOP THIRD above moon must be wide OPEN CLEAR plain dark midnight blue sky with a few golden tiny star dots, for a logo I will add later. The romantic observatory and illuminated town are on far LEFT hugging the middle of the left side around y=59%, little distant rooftops with glowing windows in the clouds on the right silhouetted across the hill. Rolling turquoise lit clouds across the lower third like a sweeping wave, dissolving into deep DARK navy by y=78%. The bottom quarter is dark ink navy with only deep blue silhouetted foliage in the bottom corners, quiet for controls to be added later. Do not show a character, no text or letters, no frame or UI. Tall cinematic artwork to all edges.",
+      "transparent_background": false,
+      "reference": "assets/ui/luna-night.png"
+    },
+    {
+      "file": "assets/ui/luna-title.png",
+      "prompt": "Create an isolated custom Arabic lettering logo, horizontal landscape 2:1 transparent PNG, for a hand-painted 2D sky adventure game. Exact Arabic words \"مغامرات آدم\" on ONE line flowing from right to left. Hand-drawn energetic, swooping and tilted upwards, like a beautiful premium fantasy adventure film title in Arabic. The word \"مغامرات\" in luminous warm creamy ivory and \"آدم\" distinctly larger in radiant marigold gold. Accurate Arabic letters, dot placement and madda on alif are essential. Bold unique expressive calligraphic brush lettering with bouncy connected thick friendly strokes, subtle painted warm ochre depth under the glyphs, thin deep midnight-blue edge for contrast over dark sky. A single gorgeous sparkling golden four-pointed shooting star flies UPWARDS off the upper LEFT of the wordmark with tapered swooping golden swoosh tail forming a flourish UNDER the entire wordmark, a few tiny sparkles, strong thick expressive shapes. Fill the canvas with this lettering. Transparent PNG absolutely no background, no boxes, no banners, no frame, no extra text, no castles, no flags, no characters, no moon, no metallic texture, no sci-fi, no 3D bubble plastic, no block font.",
+      "transparent_background": true
+    },
+    {
+      "file": "assets/ui/luna-cloud.png",
+      "prompt": "Isolated transparent 3:1 landscape PNG foreground platform, one single hand painted gouache fluffy magical cloud ledge for an adventurer to stand on in a 2D night sky adventure game. Centered. Thick softly sculpted hand painted curved overlapping cumulus tufts that glow creamy pale mint in moonlight on top, cyan teal in the middle and rich lapis cobalt blue below, beautifully brushed, matching an illustrated children's book gouache movie poster at midnight. Very wide low and fluffy little cloud island with a flatter luminous top surface in the center to stand on, some tiny wisps curl outward at each end, a few small floating cloudlets, below the cloud THREE small glowing golden four-point star charms on thin delicate golden hanging chains like a celestial mobile. No human, no text or letters or symbols, no buildings, no scenery. No dark outline. Single cloud horizontally elongated to edges, no background or sky at all.",
+      "transparent_background": true
+    },
+    {
+      "file": "assets/ui/luna-comet.png",
+      "prompt": "Create ONE original beautifully hand-painted golden comet brushstroke isolated on transparent background. Very wide horizontal asset 4:1. It is a BLANK GOLDEN SLASH behind a short three-word game menu action. A very juicy fat elongated left-to-right swoosh of thick golden gouache paint that is horizontal and nearly straight, a thick body with the two ends tapering into short distinct dry brush bristles and streaks. The middle 72% of the stroke must be absolutely solid, fully opaque, broad, pale marigold yellow so I can put legible text on it. The left and right tips have a lively upward kick with energetic ragged brush edges and three tiny golden diamond-shaped splashes like stars at the tips. Subtle amber texture and honey orange shading near the bottom edge, flat illustration with texture. Span 94% of canvas width. Absolutely NO text, NO symbols in the middle, no letters, no border, no 3D edges, no frame, no dark outline, no glow, no background whatsoever.",
+      "transparent_background": true
+    },
+    {
+      "file": "assets/ui/luna-atlas.png",
+      "prompt": "Create a panoramic 16:9 hand-painted NIGHT SKY BACKDROP only for the inside pages of the same adventure game as the reference. Keep the hand brushed gouache texture, subtle nocturnal color transitions but REMOVE THE MOON AND TOWN COMPLETELY. Over 90 percent of this entire frame is OPEN DARK DEEP INDIGO sky. Very subtle distant specks of stars in small clusters, sparse tiny gold and white pinpoint stardust, two very small mint shooting stars near the margins. Rich ultramarine fading into dark petrol blue, deep ink navy. Only at the very bottom 8 percent edge, like a delicate fringe, rolling silhouettes of blue mountains, dark sea of teal cumulus clouds in shadow with a little moonlight on their tips. Clouds curl up slightly into the very corners. NO people NO moon NO buildings NO islands NO text NO graphics NO UI NO constellations NO milky way. The center must remain very quiet for the entire width. It will be used behind the star map menu and must be very dark for contrast.",
+      "transparent_background": false,
+      "reference": "assets/ui/luna-night.png"
+    },
+    {
+      "file": "assets/ui/luna-modes.png",
+      "prompt": "A premium game icon sprite atlas on a FULLY TRANSPARENT background. EXACTLY SIX separate colorful, hand-painted gouache illustrations in an exact evenly spaced invisible grid of THREE columns by TWO rows, 3:2 landscape canvas, each cell square. Floating object symbols for a family mountain adventure game, NO borders, NO writing, NO letters or numbers, NO circular badge backgrounds, no humans. Consistent chunky, readable silhouettes, cobalt and vibrant gold with mint and coral, hand brushed rich soft shadows and luminous edges, legible at small size against navy. Each illustration completely INSIDE its own square cell, generous equal padding, six equally sized objects isolated from each other. TOP row left: folded antique warm ochre treasure map with island, dotted route and tiny red destination pennant. Top middle: magical horizontal turquoise luminous infinity sign with gold stardust. Top right: a shiny golden trophy cup with star crest and short red ribbons. BOTTOM row left: two clasped friendly cartoon adventure gloves shaking hands, one blue sleeve one orange sleeve. Bottom middle: mysterious beautiful purple surprise gift box, bright golden ribbon, shooting stars. Bottom right: small lovely brass telescope with a glint on lens, on a tripod pointing upwards. Precisely 3 columns by 2 rows transparent background. Only these six icons isolated.",
+      "transparent_background": true
+    }
+  ],
+  "version": "0.8.27",
+  "guidance": [
+    {
+      "source": "UXKIN, Verse iOS",
+      "link": "https://uxkin.com/apps/a_usr7y8uIrivp?platform=ios&journey=j__rULb_EnOPjl",
+      "use": "Keep a live preview in view while selecting a color."
+    },
+    {
+      "source": "Mobbin, Snapchat iOS",
+      "link": "https://mobbin.com/screens/74fbae3c-42a2-4aad-af47-7d758f4e2aea?utm_source=codex&utm_medium=ai-assistant&utm_source_platform=mcp",
+      "use": "Separate preview, choices and confirmation."
+    },
+    {
+      "source": "Impeccable",
+      "use": "Original illustrated observatory in moonlight. One painted action, visible keyboard focus, independent selection. Native Godot review on compact, tall, tablet and TV canvases."
+    }
+  ]
+}

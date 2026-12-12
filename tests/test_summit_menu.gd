@@ -42,8 +42,8 @@ func run() -> void:
 			# Exclude the transparent padding of each distinct outfit.
 			var sprite: Sprite2D = game.illustration
 			var cell := sprite.texture.get_image().get_region(Rect2i(sprite.region_rect))
-			var top := sprite.position.y + (sprite.offset.y + cell.get_used_rect().position.y) * sprite.scale.y
-			check(top > title.get_rect().end.y, "Raised fist clears title")
+			var visible := Rect2(sprite.position + (sprite.offset + Vector2(cell.get_used_rect().position)) * sprite.scale, Vector2(cell.get_used_rect().size) * sprite.scale)
+			check(not title.get_rect().intersects(visible), "Raised fist clears title")
 			game._process(0.8)
 			check(game.illustration.position.is_equal_approx(rest), "Feet return to the ledge")
 			game.low_detail = true
@@ -62,7 +62,7 @@ func run() -> void:
 				game.show_players()
 				var confirm: Button = game.modal.get_node("ConfirmRacers")
 				for index in range(count):
-					var card: Panel = game.modal.get_node("Racer%d" % index)
+					var card: Control = game.modal.get_node("Racer%d" % index)
 					check(card.get_rect().end.y < confirm.position.y, "Confirmation never covers a player")
 				game.show_worlds()
 				var last: Button = game.modal.find_child("Stage14", true, false)
