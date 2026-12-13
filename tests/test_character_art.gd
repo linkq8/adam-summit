@@ -12,9 +12,29 @@ func run():
 		Wardrobe.style(sprite, outfit, 0)
 		textures[sprite.texture.resource_path] = true
 		check(Wardrobe.cell_size(sprite).y >= 400, "Detailed atlas is bundled")
+		var atlas: Image = sprite.texture.get_image()
+		var regions: Array[Rect2] = []
 		for frame in range(9):
 			Wardrobe.pose(sprite, frame)
-			check(sprite.region_rect.end.x <= sprite.texture.get_width() + 0.01, "Pose stays inside texture")
+			var r := sprite.region_rect
+			check(Rect2(Vector2.ZERO, sprite.texture.get_size()).encloses(r), "Pose stays inside texture")
+			for other in regions:
+				check(not other.intersects(r), "Each cell owns its pixels")
+			regions.append(r)
+			var image := atlas.get_region(Rect2i(r))
+			var shoe_found := false
+			var sole := roundi(-sprite.offset.y)
+			for y in range(sole - 2, mini(sole + 2, image.get_height())):
+				for x in range(image.get_width()):
+					if image.get_pixel(x, y).a > 0.5:
+						shoe_found = true
+						check(y <= sole, "Sole stays on the contact line")
+						break
+			check(shoe_found, "Landed feet coincide with the painted soles")
+			if frame == 0:
+				var crown := roundi(sole - Wardrobe.STANDING_PX[outfit])
+				check(absf(Wardrobe.scale_for(sprite, 100) * (sole - crown) - 100) < 0.01, "Standing height matches in all outfits")
+				check(image.get_pixel(0, 0).a < 0.02, "Transparent background")
 			check((sprite.offset + Wardrobe.FOOT_ANCHORS[outfit][frame] * Wardrobe.cell_size(sprite)).length() < 0.01, "Sole midpoint registered in both axes")
 			Wardrobe.face(sprite, -1)
 			var anchor: Vector2 = Wardrobe.FOOT_ANCHORS[outfit][frame]

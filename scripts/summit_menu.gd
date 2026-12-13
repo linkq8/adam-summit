@@ -1,19 +1,19 @@
 extends RefCounted
-# Only the current backdrop and the two shared brush states live between pages.
+const Wardrobe = preload("res://scripts/wardrobe.gd")
 const SKY := "res://assets/ui/luna-night.png"
 const PHONE := "res://assets/ui/luna-portrait.png"
 const MAP := "res://assets/ui/luna-atlas.png"
 const TITLE := "res://assets/ui/luna-title.png"
 const LEDGE := "res://assets/ui/luna-cloud.png"
 const MODES := "res://assets/ui/luna-modes.png"
-const KEYS := "res://assets/ui/luna-comet.png"
+const KEYS := "res://assets/ui/launch.svg"
 const ICONS := preload("res://assets/ui/luna-icons.svg")
 const INK := Color("071941")
 const PAPER := Color("fff5d9")
 const MINT := Color("85f4e1")
 const GOLD := Color("ffcf57")
 const MIST := Color("c2daf8")
-const OUTFITS := [Color("62bcff"), Color("ffa455"), Color("56e0b2"), Color("bf9aff")]
+const OUTFITS := [Color("62bcff"), Color("ff8f7a"), Color("56e0b2"), Color("bf9aff")]
 var sky: Texture2D
 var keys: Texture2D
 var styles: Dictionary = {}
@@ -74,23 +74,42 @@ static func icon(parent: Control, id: int, center: Vector2, diameter: float, col
 	parent.add_child(art)
 	return art
 
-func brush(b: Button) -> void:
+func launch_button(b: Button) -> void:
 	if keys == null:
 		keys = load(KEYS)
 		for pressed in [false, true]:
 			var style := StyleBoxTexture.new()
 			style.texture = keys
-			# The paint is centered on y=395 of the 724px source.
-			style.region_rect = Rect2(0, keys.get_height() * 0.08, keys.get_width(), keys.get_height() * 0.92)
-			style.modulate_color = Color("e59e53") if pressed else Color.WHITE
+			style.region_rect = Rect2(Vector2.ZERO, keys.get_size())
+			style.modulate_color = Color("ffbe81") if pressed else Color.WHITE
 			style.set_content_margin_all(0)
-			style.expand_margin_top = 14
-			style.expand_margin_bottom = 14
 			styles[pressed] = style
 	b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	b.set_meta("kind", "paint")
+	b.set_meta("kind", "launch")
 	for kind in ["normal", "hover", "pressed", "disabled"]:
 		b.add_theme_stylebox_override(kind, styles[kind == "pressed" or kind == "disabled"])
+
+# Show a close-up from the very same standing frame used in play.
+# Crop just below the accessory so the four silhouettes are easy to compare.
+static func bust(parent: Control, id: int, center: Vector2, diameter: float) -> TextureRect:
+	var frame := AtlasTexture.new()
+	frame.atlas = load(Wardrobe.CHARACTER_PATHS[id])
+	frame.region = Rect2([99, 85, 95, 79][id], 3, 216, 216)
+	frame.filter_clip = true
+	var art := TextureRect.new()
+	art.name = "Portrait"
+	var mask := ShaderMaterial.new()
+	mask.shader = preload("res://scripts/portrait.gdshader")
+	mask.set_shader_parameter("diameter", diameter)
+	art.material = mask
+	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	art.texture = frame
+	art.size = Vector2.ONE * diameter
+	art.position = center - art.size * 0.5
+	art.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(art)
+	return art
 
 static func mark(choice: Button, locked: bool, diameter: float) -> void:
 	var art := TextureRect.new()

@@ -62,16 +62,33 @@ func run() -> void:
 			for i in range(1, 4):
 				selected = selected.find_valid_focus_neighbor(SIDE_RIGHT) as Button
 				check(selected == game.modal.get_node("Outfit%d" % i), "Outfit order on D-pad")
+			for id in range(3):
+				game.modal.get_node("Bag%d" % id).pressed.emit()
+				check(game.preview_pack == id and game.backpack == 0, "Preview does not overwrite saved gear")
+				check(root.gui_get_focus_owner().name == "Bag%d" % id, "Bag keeps controller focus")
+			selected = game.modal.get_node("Outfit3")
 			game.records = {}
 			selected.pressed.emit()
 			var locked: Button = game.modal.get_node("WearOutfit")
-			check(locked.disabled and locked.has_node("Locked") and locked.get_meta("kind") != "paint", "Disabled clothing must look locked")
+			check(locked.disabled and locked.has_node("Locked") and locked.get_meta("kind") != "launch", "Disabled clothing must look locked")
 			game.records = {"0": {"stars": 300}}
 		game.menu_back()
 		check(root.gui_get_focus_owner().name == "ChooseOutfit", "Clothing returns to its own setup row")
+	game.solo_endless_selected = true
+	game.enter_play_setup(1)
+	inspect_focus()
+	game.solo_endless_selected = false
 	game.show_settings()
 	inspect_focus()
 	game.show_speed_options()
+	inspect_focus()
+	game.tv = false
+	root.size = Vector2i(390,844)
+	game.layout_ui()
+	game.show_lobby()
+	inspect_focus()
+	game.solo_endless_selected = true
+	game.show_lobby()
 	inspect_focus()
 	game.stop_audio()
 	game.queue_free()

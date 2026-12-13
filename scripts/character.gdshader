@@ -4,13 +4,16 @@ uniform int pack_palette = 0;
 varying vec4 tint;
 void vertex() { tint = COLOR; }
 void fragment() {
-	// v9 sheets contain genuine alpha: no chroma key that damages clothing.
 	vec4 c = texture(TEXTURE, UV);
-	bool gold = c.r > 0.42 && c.g > 0.30 && c.g > c.r * 0.65 && c.b < c.g * 0.35;
-	float frame_y = fract(UV.y * 3.0);
-	if (pack_palette > 0 && frame_y > 0.32 && frame_y < 0.70 && gold) {
-		float light = max(c.r, max(c.g, c.b));
-		c.rgb = (pack_palette == 1 ? vec3(1.0, 0.53, 0.39) : vec3(0.74, 0.52, 0.94)) * light;
-	}
+	vec2 cell = fract(UV * 3.0);
+	// The pack is yellow in all four sheets. Feather its edges, retaining
+	// the original highlights and keeping face, scarf and shoes untouched.
+	float yellow = (1.0 - smoothstep(0.42, 0.59, c.b / max(c.g, 0.01))) * smoothstep(0.16, 0.34, c.g - c.b)
+		* smoothstep(0.49, 0.68, c.g / max(c.r, 0.01))
+		* smoothstep(0.02, 0.09, c.r - c.g);
+	float band = smoothstep(0.357, 0.401, cell.y) * (1.0 - smoothstep(0.66, 0.74, cell.y));
+	vec3 palette = pack_palette == 1 ? vec3(1.0, 0.44, 0.345) : vec3(0.73, 0.51, 1.0);
+	vec3 fabric = palette * (c.r * 0.6 + c.g * 0.45) + vec3(c.b * 0.27);
+	c.rgb = mix(c.rgb, fabric, yellow * band);
 	COLOR = c * tint;
 }
