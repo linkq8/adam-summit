@@ -39,10 +39,10 @@ func run() -> void:
 			var rest: Vector2 = game.illustration.position
 			game._process(0.92)
 			check(game.illustration.position.y < rest.y and game.foot_shadow.scale.x < 1, "Shadow follows the apex")
-			# Exclude the transparent padding of each distinct outfit.
-			var sprite: Sprite2D = game.illustration
-			var cell := sprite.texture.get_image().get_region(Rect2i(sprite.region_rect))
-			var visible := Rect2(sprite.position + (sprite.offset + Vector2(cell.get_used_rect().position)) * sprite.scale, Vector2(cell.get_used_rect().size) * sprite.scale)
+			var sprite = game.illustration
+			var visible := Rect2(sprite.position, Vector2.ZERO)
+			for vertex in sprite.current.points:
+				visible = visible.expand(sprite.transform * vertex)
 			check(not title.get_rect().intersects(visible), "Raised fist clears title")
 			game._process(0.8)
 			check(game.illustration.position.is_equal_approx(rest), "Feet return to the ledge")

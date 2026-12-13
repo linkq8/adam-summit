@@ -121,7 +121,7 @@ var settings_return := "lobby"
 var setup_active := false
 var solo_endless_selected := false
 var tutorial_starts_run := false
-var illustration: Sprite2D
+var illustration: Wardrobe
 var help_time := 0.0
 var home_stars: Array[TextureRect] = []
 var foot_shadow: Panel
@@ -466,13 +466,13 @@ func clear_modal() -> void:
 		modal.remove_child(child)
 		child.queue_free()
 
-func portrait(parent: Node, row: int, at: Vector2, height: float, frame: int = 0, pack_override: int = -1) -> Sprite2D:
-	var sprite := Sprite2D.new()
-	Wardrobe.style(sprite, row, pack_override if pack_override >= 0 else (preview_pack if state == "wardrobe" else backpack))
-	Wardrobe.pose(sprite, frame)
+func portrait(parent: Node, row: int, at: Vector2, height: float, frame: int = 0, pack_override: int = -1) -> Wardrobe:
+	var sprite := Wardrobe.new()
+	sprite.style(row, pack_override if pack_override >= 0 else (preview_pack if state == "wardrobe" else backpack))
+	sprite.pose(frame)
 	sprite.position = at + Vector2(0, height / 2)
 	sprite.set_meta("rest", sprite.position)
-	sprite.scale = Vector2.ONE * Wardrobe.scale_for(sprite, height)
+	sprite.face(1, height)
 	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	parent.add_child(sprite)
 	return sprite
@@ -1642,18 +1642,18 @@ func _process(dt: float) -> void:
 	if is_instance_valid(illustration) and not low_detail:
 		help_time += dt
 		if state in ["lobby", "tutorial"]:
-			# A short demonstration uses the same poses as a real jump.
-			var phase := fmod(help_time, 2.8 if state == "lobby" else 1.65)
-			var t := clampf((phase - 0.45) / 0.94, 0, 1)
-			var frame := 0
-			if t > 0 and t < 1: frame = Wardrobe.jump_frame((t * 2 - 1) * Model.JUMP, 0)
-			elif phase >= 0.34 and phase < 1.51: frame = 7
-			if illustration.get_meta("frame") != frame: Wardrobe.pose(illustration, frame)
+			var phase := fmod(help_time, 3.6 if state == "lobby" else 2.0)
+			var t := clampf((phase - 0.50) / 0.84, 0, 1)
+			if t > 0 and t < 1:
+				illustration.flight(t, Wardrobe.jump_frame((t * 2 - 1) * Model.JUMP, 0))
+			else:
+				var bend := smoothstep(0.32, 0.50, phase) * (1.0 - smoothstep(1.34, 1.54, phase))
+				illustration.ground(bend)
 			var rest: Vector2 = illustration.get_meta("rest")
 			var lift := 4.0 * t * (1.0 - t)
 			var arc := lift * float(illustration.get_meta("jump_height", 27.0))
 			if foot_shadow != null: animate_trail(lift)
-			illustration.position = rest - Vector2(0, arc) + Wardrobe.airborne_offset(costume, frame, false) * illustration.scale
+			illustration.position = rest - Vector2(0, arc)
 	if showing_perf or smoke:
 		frame_times.append(dt * 1000)
 		if frame_times.size() > 180: frame_times.pop_front()

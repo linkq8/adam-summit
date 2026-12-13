@@ -48,7 +48,11 @@ var had_debris := false
 var view_height := 600.0
 var game: Node
 var index := 0
-var hero: Sprite2D
+var hero: Wardrobe
+var launch_speed := Model.JUMP
+var facing := 1.0
+var landing := Vector2.INF
+var flight_phase := 0.0
 var sparkles: Array[Dictionary] = []
 var debris: Array[Dictionary] = []
 var marks: Node2D
@@ -93,7 +97,7 @@ func _ready() -> void:
 	marks.z_index = 1
 	marks.draw.connect(draw_platform_marks)
 	add_child(marks)
-	hero = Sprite2D.new()
+	hero = Wardrobe.new()
 	hero.z_index = 2
 	add_child(hero)
 	ink_canvas = Node2D.new()
@@ -150,9 +154,8 @@ func _process(dt: float) -> void:
 	var row: int = game.player_outfits[index] if game.player_count > 1 else game.costume
 	var pack: int = game.player_packs[index] if game.player_count > 1 else game.backpack
 	if row != old_row or pack != old_pack:
-		Wardrobe.style(hero, row, pack)
+		hero.style(row, pack)
 		old_pack = pack
-	if frame != old_frame or row != old_row: Wardrobe.pose(hero, frame)
 	old_frame = frame; old_row = row
 	# Do not interpolate across the bounce or show a crouched pose hovering
 	# one fixed tick above its ledge at high speed.
@@ -160,16 +163,25 @@ func _process(dt: float) -> void:
 		shown = impact_point
 	hero.position = Vector2(shown.x, shown.y - camera)
 	hero.visible = p.invisible <= 0 or p.landing_flash > 0
-	Wardrobe.face(hero, p.face)
-	var size := Wardrobe.scale_for(hero, model.actor_height)
-	hero.position += Wardrobe.airborne_offset(row, frame, hero.flip_h) * size
-	# The crouch is already painted. Recover immediately into the launch,
-	# with a stable sole pivot and no frame-rate-dependent scale lag.
-	var grounded: bool = frame == 0 or frame >= 7
-	var lean := clampf(p.v.x / Model.SPEED, -1, 1) * 0.078
+	landing = predicted_landing(p)
 	if reconfigure or game.state != "paused":
-		hero.rotation = 0.0 if grounded or game.low_detail else lerpf(hero.rotation, lean, 1.0 - exp(-14.0 * dt))
-		hero.scale = Vector2.ONE * size
+		if frame == 0 or reconfigure:
+			facing = p.face
+		elif absf(p.v.x) >= 42.0 and signf(p.v.x) == p.face:
+			facing = p.face
+		hero.face(facing, model.actor_height)
+		if frame == 0 or frame >= 7:
+			flight_phase = 0.0
+			hero.pose(frame)
+		else:
+			var speed: float = maxf(launch_speed, -p.v.y) if p.v.y < 0 else model.jump_speed
+			var phase: float = 0.5 + 0.5 * p.v.y / speed
+			# Early contact on a high ledge must also show extended legs.
+			if phase > 0.52 and phase < 0.76 and landing.is_finite():
+				phase = lerpf(0.76, phase, smoothstep(0, 54, landing.y - p.p.y))
+			# Moving out of range of a ledge should never tuck the legs again.
+			flight_phase = maxf(phase, flight_phase) if p.v.y > 0 else phase
+			hero.flight(flight_phase, frame)
 	hero.modulate.a = 0.7 if p.invulnerable > 0 else 1.0
 	if game.state == "racing":
 		if not sparkles.is_empty(): step_particles(sparkles, dt, 140.0)
@@ -201,6 +213,8 @@ func step_particles(particles: Array[Dictionary], dt: float, gravity: float) -> 
 
 func impact(spring: bool) -> void:
 	var p: Dictionary = game.model.players[index]
+	# One additional simulation tick may have elapsed at 200% speed.
+	launch_speed = maxf(game.model.jump_speed, -p.v.y + game.model.gravity * (1.0 - p.squash) / 6.0)
 	if p.invisible > 0: return
 	impact_point = p.p
 	impact_row = p.landed
@@ -408,7 +422,6 @@ func _draw() -> void:
 			badge(13, orb, 49)
 		if i == model.course_steps and not model.endless:
 			draw_finish(Vector2(x, y))
-	var landing := predicted_landing(player)
 	if landing != Vector2.INF:
 		var proximity := 1.0 - clampf((landing.y - player.p.y) / 330.0, 0.0, 1.0)
 		badge(14, landing - Vector2(0, camera + 13), 45 + 15 * proximity)
@@ -652,6 +665,8 @@ func camera_for(p: Dictionary, shown_position: Vector2 = Vector2.INF, shown_came
 func configure_terrain() -> void:
 	var model = game.model
 	if configured_model != model:
+		flight_phase = 0.0
+		launch_speed = model.jump_speed
 		effect_time = 0.0
 		impact_at = -100.0
 		sparkles.clear()
