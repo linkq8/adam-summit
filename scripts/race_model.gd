@@ -37,7 +37,7 @@ const CROWN_TIME := 6.0
 const BOOT_SPEED := SPEED * 1.25
 const ADVENTURE_POWERS := [12, 58, 96]
 const ADVENTURE_SECRETS := [22, 62, 103]
-const ADVENTURE_BOXES := [19, 43, 73, 101]
+const ADVENTURE_BOXES := [19, 43, 73, 105]
 const ITEM_SHIELD := 0
 const ITEM_INK := 1
 const ITEM_STICKY := 2
@@ -45,6 +45,9 @@ const ITEM_SPRING := 3
 const ITEM_INVISIBLE := 4
 
 var platforms: Array[Dictionary] = []
+var power_rows: Array[int] = []
+var secret_rows: Array[int] = []
+var box_rows: Array[int] = []
 # All main rows are sorted by increasing altitude. Side ledges may differ
 # in height, so include their maximum offset on either side of a query.
 var row_depths := PackedFloat64Array()
@@ -107,60 +110,84 @@ func _init(assisted: bool = true, count: int = 2, chapter: int = 0, challenge: i
 		players[i].platform_hits.resize(platforms.size())
 		players[i].platform_hits.fill(0)
 
-func _build_adventure_platforms() -> void:
-	_configure_field_stage()
+# Score a horizontal landing against the last few heights, not just the
+# previous X. Reusing a column too soon creates a ladder or a zigzag.
+func _space_score(x: float, reach: float) -> float:
+	var score := 0.0
+	var separation := absf(x - platforms[-1].x)
+	score += minf(separation, reach * 0.85) * 0.20
+	# Slightly favor the outer thirds, which have fewer reachable neighbors.
+	score += absf(x - CENTER) * 0.16
+	for back in range(1, mini(6, platforms.size()) + 1):
+		var other := platforms[-back]
+		var distance := absf(x - other.x)
+		if other.has("branch_x"): distance = minf(distance, absf(x - other.branch_x))
+		score -= maxf(0.0, 145.0 - distance) / back
+	return score
+
+# Both surfaces stay within a regular jump of the previous pair, including
+# after a fragile floor disappears. Choose a wide fork when there is room.
+func _spread_row(row: Dictionary, rng: RandomNumberGenerator, fork: bool, reach: float) -> void:
+	var previous := platforms[-1]
+	var other_x := float(previous.get("branch_x", previous.x))
+	var low := maxf(78, maxf(previous.x, other_x) - reach)
+	var high := minf(WIDTH - 78, minf(previous.x, other_x) + reach)
+	var best := -INF
+	var spacing := 134.0
+	for sample in range(16):
+		# Sample a candidate, then fit a pair jointly for split rows.
+		var x := rng.randf_range(low, high)
+		var side := 0.0
+		if fork:
+			var right := sample % 2 == 0
+			if right:
+				x = rng.randf_range(low, high - spacing)
+				side = rng.randf_range(x + spacing, minf(x + reach * 1.23, high))
+			else:
+				x = rng.randf_range(low + spacing, high)
+				side = rng.randf_range(maxf(low, x - reach * 1.23), x - spacing)
+		var score := _space_score(x, reach) + rng.randf_range(0, 36)
+		if fork:
+			score += _space_score(side, reach) * 0.85 + minf(absf(side - x), 250) * 0.24
+		if score > best:
+			best = score
+			row.x = x
+			if fork: row.branch_x = side
 
 func _endless_platform(absolute_index: int, previous_y: float) -> Dictionary:
-	if absolute_index == 0:
-		return {"x": CENTER, "y": START_Y, "w": 400.0, "durability": 0, "moving": false, "checkpoint": false, "spring": false, "mud": false, "sticky": false, "orb": false, "enemy": false}
-	# Approach the physics-safe limits gradually without a hard difficulty step.
-	var tier: float = float(absolute_index) / (float(absolute_index) + 100.0)
-	var gap: float = [94.0, 124.0, 149.0, 108.0, 166.0, 116.0][absolute_index % 6] + tier * 24.0
-	var desired_lane: float = [390.0, 170.0, 315.0, 225.0, 365.0, 195.0, 280.0][absolute_index % 7] + COURSE_OFFSET
-	var previous_x: float = float(platforms[-1].x)
-	var lane: float = clampf(desired_lane, previous_x - 145.0, previous_x + 145.0)
-	var width: float = maxf(74.0, ([178.0, 150.0, 132.0, 158.0][absolute_index % 4] - tier * 39.0) * 0.84)
-	var plat: Dictionary = {"x": lane, "y": previous_y - gap, "w": width, "durability": 0, "moving": false, "checkpoint": false, "spring": false, "mud": false, "sticky": false, "orb": false, "enemy": false}
-	if absolute_index > 8 and absolute_index % 11 == 6:
+	var plat := {"x": CENTER, "y": START_Y, "w": 400.0, "durability": 0, "moving": false, "checkpoint": false,
+		"spring": false, "mud": false, "sticky": false, "orb": false, "enemy": false}
+	if absolute_index == 0: return plat
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 507719 + absolute_index * 104729
+	var tier := float(absolute_index) / (float(absolute_index) + 100.0)
+	var gap := rng.randf_range(100.0, 168.0) + tier * 24.0
+	plat.y = previous_y - gap
+	plat.w = maxf(74.0, ([178.0, 150.0, 132.0, 158.0][absolute_index % 4] - tier * 39.0) * 0.82)
+	var drop := absolute_index > 8 and absolute_index % 11 == 6
+	var mud := not drop and absolute_index > 12 and absolute_index % 17 == 9
+	var fork := drop or mud or (absolute_index > 2 and rng.randf() < 0.31)
+	# Tall gaps leave less time to reverse direction as the ledges narrow.
+	_spread_row(plat, rng, fork, 178.0)
+	if fork:
+		plat.branch_y = plat.y - (minf(16.0, maxf(0.0, 162.0 - gap)) if mud else 0.0)
+		plat.branch_w = 86.0 - tier * 12.0
+		plat.branch_durability = 0
+		plat.branch_safe = true
+	if drop:
 		plat.durability = 1
 		plat.drop_on_contact = true
-		plat.branch_x = clampf(lane + (110.0 if lane < CENTER else -110.0), maxf(70.0, previous_x - 145.0), minf(WIDTH - 70.0, previous_x + 145.0))
-		plat.branch_y = plat.y
-		plat.branch_w = (98.0 - tier * 14.0) * 0.88
-		plat.branch_durability = 0
-		plat.branch_safe = true
-	elif absolute_index > 12 and absolute_index % 17 == 9:
+	elif mud:
 		plat.mud = true
-		plat.mud_half_width = width * 0.16
-		plat.branch_x = clampf(lane + (100.0 if lane < CENTER else -100.0), maxf(70.0, previous_x - 145.0), minf(WIDTH - 70.0, previous_x + 145.0))
-		plat.branch_y = plat.y - minf(18.0, maxf(0.0, 135.0 - gap))
-		plat.branch_w = (98.0 - tier * 14.0) * 0.88
-		plat.branch_durability = 0
-		plat.branch_safe = true
-	elif absolute_index > 18 and absolute_index % 13 == 4:
+		plat.mud_half_width = plat.w * 0.16
+	elif not fork and absolute_index > 18 and absolute_index % 13 == 4:
 		plat.moving = true
-	if not plat.has("branch_x") and absolute_index > 2 and absolute_index % 3 == 0:
-		# Same-height alternatives remain reachable in both directions; the next
-		# main landing cannot be farther away than the measured jump envelope.
-		var next_lane: float = clampf(float([390, 170, 315, 225, 365, 195, 280][(absolute_index + 1) % 7]) + COURSE_OFFSET, lane - 145.0, lane + 145.0)
-		var left := maxf(70.0, maxf(previous_x - 145.0, next_lane - 145.0))
-		var right := minf(WIDTH - 70.0, minf(previous_x + 145.0, next_lane + 145.0))
-		if platforms[-1].has("branch_x"):
-			left = maxf(left, float(platforms[-1].branch_x) - 145.0)
-			right = minf(right, float(platforms[-1].branch_x) + 145.0)
-		var side := left if lane >= CENTER else right
-		if left <= right and absf(side - lane) >= (width + 82.0) * 0.5 + 8.0:
-			plat.branch_x = side
-			plat.branch_y = plat.y
-			plat.branch_w = 82.0 - tier * 10.0
-			plat.branch_durability = 0
-			plat.branch_safe = true
-	# Endless is scored purely by height. Keep the boots, omit score bonuses.
-	if not plat.moving and not plat.mud and plat.durability == 0:
-		if absolute_index % 14 == 3:
-			plat.trail_kind = Trail.BOOTS
-		elif absolute_index >= 18 and plat.has("branch_x") and absolute_index % 9 == 0:
-			plat.trail_kind = Trail.STORM if absolute_index % 18 == 0 else Trail.PUFF
+		plat.move_amplitude = 15.0
+	# Endless is scored purely by height. Only occasional speed boosts.
+	elif absolute_index % 36 == 14:
+		plat.trail_kind = Trail.BOOTS
+	elif absolute_index >= 18 and fork and absolute_index % 9 == 0:
+		plat.trail_kind = Trail.STORM if absolute_index % 18 == 0 else Trail.PUFF
 	return plat
 
 func _place_trails() -> void:
@@ -172,30 +199,50 @@ func _place_trails() -> void:
 		var row := platforms[i]
 		if row.moving or row.checkpoint or row.spring or row.mud or row.sticky or row.orb or row.enemy or row.durability > 0:
 			continue
-		if i in ADVENTURE_POWERS or i in ADVENTURE_BOXES or i in ADVENTURE_SECRETS: continue
 		available.append(i)
 		if i >= (25 if easy else 18) and row.get("branch_safe", false):
 			bypass.append(i)
 	var occupied: Array[int] = []
+	# Reserve two isolated launch pads with a clear approach.
+	for target in [33 + level % 3, 78 - level % 3]:
+		var launch := _nearest_free(available, target, occupied)
+		if launch > 0:
+			platforms[launch].spring = true
+			occupied.append(launch)
 	for i in range(5):
 		var row_id := _nearest_free(bypass, 26 + 20 * i, occupied)
 		if row_id < 0: break
 		platforms[row_id].trail_kind = Trail.PUFF if (level + i) % 2 == 0 else Trail.STORM
 		occupied.append(row_id)
-	for target in [3, 13, 35, 55, 75, 95, 114]:
+	for target in [21, 52, 89]:
 		var row_id := _nearest_free(available, target, occupied)
 		if row_id < 0: break
-		platforms[row_id].trail_kind = Trail.BOOTS if target in [3, 35, 75, 114] else Trail.CROWN
+		platforms[row_id].trail_kind = Trail.CROWN if target == 52 else Trail.BOOTS
 		occupied.append(row_id)
 
-func _nearest_free(rows: Array[int], target: int, occupied: Array[int]) -> int:
+	# Space all the large icons away from hazards and other pickups. Reserve
+	# box positions for every racer so changing mode never changes the layout.
+	_place_pickups("power_id", ADVENTURE_POWERS, power_rows, available, occupied)
+	_place_pickups("secret_id", ADVENTURE_SECRETS, secret_rows, available, occupied)
+	_place_pickups("box_id", ADVENTURE_BOXES, box_rows, available, occupied)
+
+func _place_pickups(key: String, targets: Array, rows: Array[int], available: Array[int], occupied: Array[int]) -> void:
+	for target in targets:
+		var id := _nearest_free(available, target, occupied, 2)
+		if id < 0: id = _nearest_free(available, target, occupied, 1)
+		assert(id > 0, "No free landing for " + key)
+		platforms[id][key] = rows.size()
+		rows.append(id)
+		occupied.append(id)
+
+func _nearest_free(rows: Array[int], target: int, occupied: Array[int], spacing: int = 4) -> int:
 	var best := -1
 	var distance := course_steps
 	for i in rows:
 		if absi(i - target) >= distance: continue
 		var clear := true
 		for other in occupied:
-			if absi(i - other) < 4:
+			if absi(i - other) < spacing:
 				clear = false
 				break
 		if clear:
@@ -223,92 +270,63 @@ func _clear_platform_hazards(plat: Dictionary) -> void:
 	plat.enemy = false
 	plat.orb = false
 
-func _configure_field_stage() -> void:
-	# Seeded, bounded placements form a field of landings, rather than two
-	# repeated lanes. The same geometry is shared by every racer/difficulty.
+func _build_adventure_platforms() -> void:
 	var rng := RandomNumberGenerator.new()
 	var opening := level == 0
 	var kind := level % 3
 	rng.seed = 81820261001 + level * 104729
-	var xs: Array[float] = [CENTER, 500.0, 220.0, 510.0, 180.0]
-	if level % 2 == 1:
-		for i in range(1, xs.size()): xs[i] = WIDTH - xs[i]
-	var direction_run := 0
-	var previous_direction := 0
-	for i in range(5, course_steps + 1):
-		var candidates: Array[float] = []
-		# Two brief opening bands require steering even when a tall jump
-		# skips intermediate rows. The rest of the course is an open field.
-		var lanes := [105.0, 180.0, 255.0, 330.0, 405.0, 480.0, 565.0]
-		var steering_band := not opening and i <= 16
-		if steering_band:
-			var left_band: bool = (i <= 10) == (level % 2 == 0)
-			lanes = [105.0, 220.0] if left_band else [460.0, 575.0]
-			if i == 10: lanes = [220.0 if left_band else 460.0]
-		for lane in lanes:
-			var x: float = lane + rng.randf_range(-8.0 if steering_band else -18.0, 8.0 if steering_band else 18.0)
-			var delta: float = x - xs[-1]
-			if (not steering_band and absf(delta) < 70.0) or absf(delta) > 260.0: continue
-			if not steering_band and direction_run >= 2 and int(signf(delta)) == previous_direction: continue
-			candidates.append(x)
-		var chosen: float = candidates[rng.randi_range(0, candidates.size() - 1)]
-		var direction := int(signf(chosen - xs[-1]))
-		direction_run = direction_run + 1 if direction == previous_direction else 1
-		previous_direction = direction
-		xs.append(chosen)
+	# The first jump must demand input even when the player skips three rows.
+	var offset := float(level / 3) * 4
+	var start := [CENTER, 594.0 + offset * 0.5, 426.0 + kind * 3, 218.0 + offset, 432.0 - kind * 4]
 	var height := START_Y
 	for i in range(course_steps + 1):
 		if i > 0:
 			var gap_shift := 0 if opening else kind * 2
-			height -= float([64, 78, 70, 80][i - 1] + gap_shift * 2) if i <= 4 else float(rng.randi_range(28 + gap_shift, 41 + gap_shift) * 2)
+			var rise := rng.randi_range(28, 41)
+			var extra_rise := rng.randi_range(28, 41)
+			if rng.randf() < [0.0, 0.55, 0.75][difficulty]: rise = maxi(rise, extra_rise)
+			if i % 17 == 0: rise = 28
+			if i % 19 == 0: rise = 41
+			height -= float([64, 78, 70, 80][i - 1] if i <= 4 else rise * 2) + gap_shift * 2
 		var checkpoint := i > 0 and i < course_steps and i % 8 == 0
 		var fragile: bool = i < course_steps and (i in FIRST_STAGE_FRAGILE or (i > STEPS and i % 13 == 3 and not checkpoint)) if opening else i > 16 and i < course_steps - 4 and not checkpoint and i % [19, 15, 13][kind] == [7, 6, 3][kind]
 		var muddy: bool = i in FIRST_STAGE_MUD or i in [63, 87, 109] if opening else world in [0, 3] and i > 16 and i < course_steps - 5 and i % [27, 23, 19][kind] == [13, 14, 9][kind]
 		var extra_route: bool = i in FIRST_STAGE_EXTRA_ROUTES if opening else i > 16 and i < course_steps - 6 and i % [19, 17, 15][kind] == [5, 6, 7][kind]
 		var two_use: bool = (i in [5, 17, 31, 44] or i > STEPS and i % 17 == 5) and not checkpoint if opening else i > 16 and i < course_steps - 4 and not checkpoint and i % [23, 19, 17][kind] == 5
 		var hazard_start := 24 if easy else 17
-		var phase_width: float = 1.0 if opening else [1.0, 0.98, 0.96][kind]
-		var plat := {"x": xs[i], "y": height, "w": float([136.0, 132.0, 128.0][difficulty]) * float([1.0, 0.99, 0.96][i % 3]) * phase_width,
+		var phase_width: float = [1.0, 0.985, 0.97][kind]
+		var plat := {"x": CENTER, "y": height, "w": float([136.0, 128.0, 126.0][difficulty]) * float([1.0, 0.99, 0.96][i % 3]) * phase_width,
 			"durability": 0, "moving": false, "checkpoint": checkpoint,
-			"spring": i in [22, 38, 58, 92] if opening else i > 16 and i < course_steps - 5 and i % ([26, 24, 22][kind] if world in [2, 4] else [32, 28, 26][kind]) == 14,
+			"spring": false,
 			"mud": muddy, "sticky": false if opening else world == 4 and i > hazard_start and i < course_steps - 5 and i % [29, 23, 19][kind] == 9,
 			"orb": i in [39, 83] if opening else i > hazard_start and i < course_steps - 6 and i % [37, 29, 23][kind] == [19, 17, 15][kind],
 			"enemy": i in [19, 67, 101] if opening else i > hazard_start and i < course_steps - 6 and i % [31, 25, 21][kind] == [12, 13, 11][kind]}
 		if i == 0 or i == course_steps:
 			plat.x = CENTER
 			plat.w = 400.0 if i == 0 else 250.0
-		elif i >= 5 and (fragile or muddy or (two_use and not opening) or extra_route or i in FORK_STARTS or i - 1 in FORK_STARTS or i - 2 in FORK_STARTS or rng.randf() < 0.48):
-			var previous_x: float = xs[i - 1]
-			var next_x: float = CENTER if i + 1 == course_steps else xs[i + 1]
-			var previous_branch: float = float(platforms[-1].get("branch_x", previous_x))
-			var reach := 270.0 if opening else 210.0
-			var low := maxf(65.0, maxf(previous_x - reach, maxf(next_x - reach, previous_branch - reach)))
-			var high := minf(WIDTH - 65.0, minf(previous_x + reach, minf(next_x + reach, previous_branch + reach)))
-			if not opening and i <= 16:
-				var left_band: bool = (i <= 10) == (level % 2 == 0)
-				low = maxf(low, 65.0 if left_band else 420.0)
-				high = minf(high, 260.0 if left_band else WIDTH - 65.0)
-			var options: Array[float] = []
-			for side in [-1.0, 1.0]:
-				var bx := clampf(xs[i] + side * rng.randf_range(126.0, 165.0), low, high)
-				if low <= high and absf(bx - xs[i]) >= 116.0: options.append(bx)
-			if not options.is_empty():
-				plat.branch_x = options[rng.randi_range(0, options.size() - 1)]
-				plat.branch_y = height - float(rng.randi_range(7 if opening else 7 + kind, 17 if opening else 17 + kind) * 2)
-				plat.branch_w = [88.0, 82.0, 76.0][difficulty] * phase_width
+		elif i < start.size():
+			plat.x = start[i] if level % 2 == 0 else WIDTH - start[i]
+			if i == 1 or i == 4:
+				var side := 220.0 + kind * 8 if i == 1 else 150.0 + offset
+				plat.branch_x = side if level % 2 == 0 else WIDTH - side
+				plat.branch_y = height - 18
+				plat.branch_w = 85.0
+				plat.branch_durability = 0
+				plat.branch_safe = true
+		else:
+			var split := fragile or muddy or two_use or extra_route or i in FORK_STARTS or i - 1 in FORK_STARTS
+			_spread_row(plat, rng, split or rng.randf() < 0.32, 218.0)
+			if plat.has("branch_x"):
+				plat.branch_y = height - float(rng.randi_range(7 + kind, 15 + kind) * 2)
+				plat.branch_w = [88.0, 80.0, 76.0][difficulty] * phase_width
 				plat.branch_durability = 1 if extra_route or i in FORK_STARTS else 0
 				plat.branch_safe = plat.branch_durability == 0
 				plat.branch_fragile = plat.branch_durability == 1
 				plat.shortcut = extra_route
-		# A hazard is authored only where a distinct reachable bypass fits.
-		if not plat.has("branch_x"):
-			fragile = false
-			plat.mud = false
-		if two_use and (opening or plat.has("branch_x")):
+		if two_use:
 			_clear_platform_hazards(plat)
 			plat.durability = 2
-			if not opening:
-				plat.branch_durability = 0; plat.branch_safe = true; plat.branch_fragile = false
+			plat.branch_durability = 0; plat.branch_safe = true; plat.branch_fragile = false
 		if fragile:
 			_clear_platform_hazards(plat)
 			plat.durability = 1
@@ -319,31 +337,48 @@ func _configure_field_stage() -> void:
 			plat.branch_fragile = false
 		if plat.mud:
 			plat.mud_half_width = float(plat.w) * 0.16
+			plat.branch_fragile = false
 			plat.branch_durability = 0
 			plat.branch_safe = true
 		if not opening:
 			if i > hazard_start and i < course_steps - 5 and plat.has("branch_x") and not checkpoint and plat.durability == 0 and not plat.mud and not plat.sticky and not plat.spring:
 				plat.moving = i % ([17, 13, 11][kind] if world in [1, 3] else [29, 23, 19][kind]) == 3
-				plat.move_amplitude = [18.0, 21.0, 24.0][kind] if world in [1, 3] else [10.0, 12.0, 14.0][kind]
+				if plat.moving:
+					var amplitude: float = [18.0, 21.0, 24.0][kind] if world in [1, 3] else [10.0, 12.0, 14.0][kind]
+					plat.move_amplitude = minf(amplitude, minf(plat.x, WIDTH - plat.x) - plat.w * 0.5 - 2)
 			if checkpoint or i == course_steps: _clear_platform_hazards(plat)
 		platforms.append(plat)
 
 func _index_platforms() -> void:
 	if not endless:
-		for i in range(ADVENTURE_POWERS.size()): platforms[ADVENTURE_POWERS[i]].power_id = i
-		for i in range(ADVENTURE_SECRETS.size()): platforms[ADVENTURE_SECRETS[i]].secret_id = i
-		for i in range(ADVENTURE_BOXES.size()): platforms[ADVENTURE_BOXES[i]].box_id = i
+		_place_rewards()
 	row_depths.resize(platforms.size())
 	branch_margin = 0.0
 	for i in range(platforms.size()):
 		var plat: Dictionary = platforms[i]
 		row_depths[i] = -float(plat.y)
 		if plat.has("branch_y"):
-			if not endless: plat.bonus_at = _bonus_position(i, plat)
 			branch_margin = maxf(branch_margin, absf(plat.branch_y - plat.y))
 		# Only permanent springs need a guide. Item launches always compute
 		# their own profile at contact using the actual takeoff position.
 		if plat.spring: plat.spring_target_x = spring_profile(i).target_x
+
+# Award one clearly visible pickup per stretch. Never stack a star and a
+# bonus on the same row or advertise a reward on top of an obstacle.
+func _place_rewards() -> void:
+	var next := 1
+	var last_bonus := -6
+	for i in range(1, course_steps):
+		if i < next: continue
+		var row := platforms[i]
+		if row.checkpoint or row.spring or row.mud or row.sticky or row.enemy or row.orb or row.moving or row.has("trail_kind") or row.get("drop_on_contact", false): continue
+		if row.has("power_id") or row.has("box_id") or row.has("secret_id"): continue
+		if row.has("branch_x") and i - last_bonus >= 7 and i > 1:
+			row.bonus_at = _bonus_position(i, row)
+			last_bonus = i
+		else:
+			row.star = true
+		next = i + 2 + int((level + i) % 5 == 3)
 
 func _bonus_position(i: int, row: Dictionary) -> Vector2:
 	# A high side path can come very close to the next main ledge.
@@ -359,6 +394,8 @@ func _bonus_position(i: int, row: Dictionary) -> Vector2:
 			# Keep the collectible centered and visible over the two lips.
 			x = row.branch_x
 			y = row.branch_y - 25
+	if absf(x - above.x) < half:
+		y = maxf(y, minf(above.y + 26, row.branch_y - 14))
 	return Vector2(x, y)
 
 func spring_profile(from_index: int, launch_y: float = INF, launch_x: float = INF) -> Dictionary:
@@ -367,9 +404,11 @@ func spring_profile(from_index: int, launch_y: float = INF, launch_x: float = IN
 	var source_x: float = platform_x(start, 0.0) if is_inf(launch_x) else launch_x
 	var adventure := not endless
 	var clearance: float = 50.0 if adventure else SPRING_CLEARANCE[level % 3]
-	var preferred_advance: int = 6 if adventure else [2, 2, 3][level % 3]
-	for advance in range(preferred_advance, 1, -1):
-		var target := mini(platforms.size() - 1, start + advance)
+	# Try a farther ledge before settling for a short, slow boost when the
+	# normal landing region happens to be across the field.
+	var advances := [6, 5, 7, 4, 3, 2] if adventure else ([3, 2] if level % 3 == 2 else [2])
+	for advance in advances:
+		var target := mini(platforms.size() - 1, start + int(advance))
 		if target <= start + 1:
 			continue
 		var surfaces := []
@@ -380,7 +419,8 @@ func spring_profile(from_index: int, launch_y: float = INF, launch_x: float = IN
 		for surface in surfaces:
 			var rise: float = source_y - float(surface.y)
 			var scale := sqrt(2.0 * gravity * (rise + clearance)) / jump_speed
-			if not endless: scale = clampf(scale, 0.65, 1.58)
+			if adventure and scale > 1.58: continue
+			if adventure: scale = maxf(scale, 0.65)
 			var launch_speed := jump_speed * scale
 			# Semi-implicit 60 Hz integration loses half a gravity tick from the
 			# continuous launch envelope; include it in adventure reach checks.
@@ -412,7 +452,7 @@ func branch_exists(index: int, platform: int) -> bool:
 
 func platform_x(i: int, at_time: float = -1.0) -> float:
 	var t := elapsed if at_time < 0 else at_time
-	return float(platforms[i].x) + (sin(t * (1.2 + world * 0.1) + i) * float(platforms[i].get("move_amplitude", 42.0 if world in [1, 3] else 34.0)) if platforms[i].moving else 0.0)
+	return float(platforms[i].x) + (sin(t * (1.2 + world * 0.1) + i + endless_base) * float(platforms[i].get("move_amplitude", 42.0 if world in [1, 3] else 34.0)) if platforms[i].moving else 0.0)
 
 func enemy_x(i: int) -> float:
 	return platform_x(i) + sin(elapsed * 1.6 + i) * 46.0
@@ -637,7 +677,7 @@ func _collect_stage_objects(index: int, events: Array[Dictionary]) -> void:
 				events.append({"kind": "power", "player": index, "position": pickup})
 		if endless: continue
 		if platform_exists(index, j):
-			if not p.collected.has(j):
+			if plat.get("star", false) and not p.collected.has(j):
 				var star_pos := star_position(j)
 				if body.distance_squared_to(star_pos) < (145 * 145 if magnet else 42 * 42):
 					p.collected[j] = true
@@ -650,7 +690,7 @@ func _collect_stage_objects(index: int, events: Array[Dictionary]) -> void:
 			if plat.orb and p.invulnerable <= 0 and (p.p - Vector2(0, 34)).distance_squared_to(orb_position(j)) < 34 * 34:
 				var blocked := bump(p)
 				events.append({"kind": "shield_block" if blocked else "bump", "player": index})
-		if plat.has("branch_x") and not p.branch_collected.has(j):
+		if plat.has("bonus_at") and not p.branch_collected.has(j):
 			var bonus: Vector2 = plat.bonus_at
 			if body.distance_squared_to(bonus) < (115 * 115 if magnet else 38 * 38):
 				p.branch_collected[j] = true
@@ -678,11 +718,7 @@ func _collect_stage_objects(index: int, events: Array[Dictionary]) -> void:
 				events.append({"kind": "battle_box", "player": index, "item": p.inventory, "position": pickup})
 
 func star_position(j: int) -> Vector2:
-	var row := platforms[j]
-	var offset := 0.0
-	if row.has("trail_kind") or row.spring or row.get("drop_on_contact", false):
-		offset = 51.0 if row.get("branch_x", CENTER) < row.x else -51.0
-	return Vector2(platform_x(j) + offset, row.y - (55 if row.enemy or row.mud or row.sticky else 34))
+	return Vector2(platform_x(j), platforms[j].y - 34)
 
 func _award_star(index: int, value: int, at: Vector2, events: Array[Dictionary]) -> void:
 	var p := players[index]
@@ -696,6 +732,10 @@ func _update_camera_or_rescue(index: int, dt: float, events: Array[Dictionary]) 
 	var p: Dictionary = players[index]
 	var target_camera: float = minf(0.0, p.p.y - 345.0)
 	p.camera = lerpf(p.camera, minf(p.camera, target_camera), minf(1, dt * 7))
+	# A high launch must not leave a reachable landing behind the camera
+	# or trigger a premature rescue while the rider descends.
+	if not endless and p.launch_target > p.landed and p.v.y > 0:
+		p.camera = maxf(p.camera, minf(p.p.y, platforms[p.landed].y) - 665.0)
 	if endless and p.p.y > float(platforms[int(p.highest)].y) + 150.0:
 		_end_endless(events)
 		return
@@ -716,12 +756,18 @@ func orb_position(i: int) -> Vector2:
 	return Vector2(platform_x(i) + sin(elapsed * (0.85 if easy else 1.15) + i) * 92, platforms[i].y - 68)
 
 func power_position(power: int) -> Vector2:
-	var j: int = ADVENTURE_POWERS[power] if not endless else POWER_STEPS[power]
-	return Vector2(platform_x(j) + 42, platforms[j].y - 78)
+	return _pickup_position(POWER_STEPS[power] if endless else power_rows[power])
 
 func box_position(box_id: int) -> Vector2:
-	var j: int = ADVENTURE_BOXES[box_id] if not endless else BOX_STEPS[box_id]
-	return Vector2(platform_x(j) - 46, platforms[j].y - 72)
+	return _pickup_position(BOX_STEPS[box_id] if endless else box_rows[box_id])
+
+func _pickup_position(i: int) -> Vector2:
+	var row := platforms[i]
+	var above := platforms[i + 1]
+	var x: float = row.x
+	if row.y - above.y < 84 and absf(x - above.x) < 98:
+		x += clampf(98.0 - absf(x - above.x), 0, 42) * (1 if x >= above.x else -1)
+	return Vector2(clampf(x, 40, WIDTH - 40), row.y - 36)
 
 func grant_power(index: int, power: int) -> void:
 	match power:
@@ -823,8 +869,11 @@ static func item_name(item: int) -> String:
 
 func rescue(index: int) -> void:
 	var p: Dictionary = players[index]
-	var saved: int = p.highest if easy or p.bubble else p.checkpoint
+	_resume_at(p, p.highest if easy or p.bubble else p.checkpoint)
 	p.bubble = false
+	p.rescues += 1
+
+func _resume_at(p: Dictionary, saved: int) -> void:
 	for j in p.branch_hits.keys():
 		if int(j) >= saved:
 			p.branch_hits.erase(j)
@@ -846,7 +895,6 @@ func rescue(index: int) -> void:
 	p.pending_jump_target_x = platform_x(saved)
 	p.pending_delay = 0.0
 	p.pending_kind = ""
-	p.rescues += 1
 
 func progress(index: int) -> float:
 	return clampf(float(players[index].highest) / course_steps, 0, 1)
@@ -863,11 +911,10 @@ func autopilot(index: int) -> float:
 	return clampf(dx / 35.0, -1.0, 1.0)
 
 func secret_position(id: int) -> Vector2:
-	var step_index: int = ADVENTURE_SECRETS[id] if not endless else SECRET_STEPS[id]
-	return Vector2(platform_x(step_index) + (-82 if (id + level) % 2 == 0 else 82), platforms[step_index].y - 105)
+	return _pickup_position(SECRET_STEPS[id] if endless else secret_rows[id])
 
 func snapshot() -> Dictionary:
-	var data := {"version": 11, "course_steps": course_steps, "level": level, "difficulty": difficulty, "elapsed": elapsed, "players": []}
+	var data := {"version": 12, "course_steps": course_steps, "level": level, "difficulty": difficulty, "elapsed": elapsed, "players": []}
 	for p in players:
 		data.players.append({
 			"x": p.p.x, "y": p.p.y, "vx": p.v.x, "vy": p.v.y,
@@ -882,7 +929,8 @@ func snapshot() -> Dictionary:
 	return data
 
 static func restore(data: Dictionary):
-	if not int(data.get("version", 0)) in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] or not data.get("players") is Array or data.players.size() != 1:
+	var version := int(data.get("version", 0))
+	if version < 1 or version > 12 or not data.get("players") is Array or data.players.size() != 1:
 		return null
 	var chapter := clampi(int(data.get("level", 0)), 0, Worlds.COUNT - 1)
 	var challenge := clampi(int(data.get("difficulty", 0)), 0, 2)
@@ -915,7 +963,7 @@ static func restore(data: Dictionary):
 	for key in ["branch_hits", "branch_collected", "powers_taken"]:
 		for raw in src.get(key, []):
 			var id := int(raw)
-			if (key == "powers_taken" and id >= 0 and id < 3) or (key != "powers_taken" and id >= 0 and id <= restored.course_steps and restored.platforms[id].has("branch_x")):
+			if (key == "powers_taken" and id >= 0 and id < 3) or (key != "powers_taken" and id > 0 and id < restored.course_steps and (key == "branch_collected" or restored.platforms[id].has("branch_x"))):
 				p[key][id] = true
 	p.stars += p.branch_collected.size() * 3
 	for raw in src.get("trail_taken", []):
@@ -927,26 +975,29 @@ static func restore(data: Dictionary):
 	p.shield = clampf(float(src.get("shield", 0)), 0, 12)
 	p.magnet = clampf(float(src.get("magnet", 0)), 0, 8)
 	p.bubble = bool(src.get("bubble", false))
-	# Changed landing widths can leave an older airborne save without a floor.
-	# Resume those journeys safely at their checkpoint with progress preserved.
-	if int(data.get("version", 1)) < 8 or (chapter == 0 and int(data.get("version", 1)) < 10) or (chapter > 0 and int(data.get("version", 1)) < 11):
-		if chapter == 0 or chapter > 0 and int(data.get("version", 1)) < 11:
-			var previous_steps := maxi(1, int(data.get("course_steps", STEPS)))
-			var ratio := float(restored.course_steps) / previous_steps
-			p.highest = mini(restored.course_steps - 1, roundi(p.highest * ratio))
-			p.checkpoint = mini(p.highest, (int(p.checkpoint * ratio) / 8) * 8)
-			p.platform_hits.fill(0); p.branch_hits.clear()
-			# Reward counts survive the migration, including side-route stars.
-			for key in ["collected", "branch_collected"]:
-				var mapped := {}
-				for id in src.get(key, []):
-					mapped[clampi(roundi(int(id) * ratio), 1, restored.course_steps - 1)] = true
-				p[key] = mapped
-			p.stars = p.collected.size() + p.branch_collected.size() * 3
-		var retained_rescues: int = p.rescues
-		var retained_bubble: bool = p.bubble
-		restored.rescue(0)
-		p.rescues = retained_rescues
-		p.bubble = retained_bubble
+	if version < 12:
+		# Re-anchor old airborne runs to a safe floor. Preserve banked rewards
+		# even when a side route is no longer on the same row.
+		var previous_steps := maxi(1, int(data.get("course_steps", ADVENTURE_STEPS if version == 11 else STEPS)))
+		var ratio := float(restored.course_steps) / previous_steps
+		p.highest = mini(restored.course_steps - 1, roundi(p.highest * ratio))
+		p.checkpoint = mini(p.highest, (int(p.checkpoint * ratio) / 8) * 8)
+		p.platform_hits.fill(0); p.branch_hits.clear()
+		for key in ["collected", "branch_collected"]:
+			var mapped := {}
+			for id in src.get(key, []):
+				mapped[clampi(roundi(int(id) * ratio), 1, restored.course_steps - 1)] = true
+			p[key] = mapped
+		p.stars = p.collected.size() + p.branch_collected.size() * 3 + p.extra_stars
+		# The previous 120-row layout can resume at the same height. Never
+		# spend a bubble or count a fall just because the layout changed.
+		restored._resume_at(p, p.highest if version == 11 or restored.easy or p.bubble else p.checkpoint)
+		if version == 11 and restored.platforms[p.landed].get("branch_safe", false):
+			var safe: Dictionary = restored.platforms[p.landed]
+			p.p = Vector2(safe.branch_x, safe.branch_y - 3)
+			p.camera = minf(0, p.p.y - 345)
+		if p.landed == 0 and src.get("y") == START_Y and restored.elapsed == 0:
+			p.p = Vector2(CENTER, START_Y)
+			p.v = Vector2.ZERO
 	p.invulnerable = 1.8
 	return restored

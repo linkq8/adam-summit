@@ -87,13 +87,14 @@ func test_contacts() -> void:
 func test_pickups() -> void:
 	var m = Model.new(false, 4, 0, 1)
 	var p: Dictionary = m.players[0]
-	var row: Dictionary = m.platforms[3]
-	place(m, 3, row.x, row.y)
+	var boots_id: int = m.platforms.find_custom(func(r): return r.get("trail_kind") == Trail.BOOTS)
+	var row: Dictionary = m.platforms[boots_id]
+	place(m, boots_id, row.x, row.y)
 	m.step(Pace.STEP, [0,0,0,0])
 	check(p.boots == Model.BOOT_TIME and m.players[1].boots == 0, "Personal speed pickup")
 	for i in range(11): m.step(Pace.STEP, [1,0,0,0])
 	check(p.v.x == Model.BOOT_SPEED, "Boost changes lateral speed")
-	place(m, 3, row.x, row.y)
+	place(m, boots_id, row.x, row.y)
 	m.step(Pace.STEP, [0,0,0,0])
 	check(p.boots < Model.BOOT_TIME, "No farming a collected shoe")
 	var solo = Model.new(false, 1, 0, 1)
@@ -108,11 +109,12 @@ func test_pickups() -> void:
 	p.highest = 0
 	solo.step(Pace.STEP, Vector2.ZERO)
 	check(p.crown == Model.CROWN_TIME, "Airborne query reaches beyond last landed row")
-	p.p = solo.platforms[10].bonus_at + Vector2(0, 36)
+	var bonus_id: int = solo.platforms.find_custom(func(r): return r.has("bonus_at"))
+	p.p = solo.platforms[bonus_id].bonus_at + Vector2(0, 36)
 	var stars: int = p.stars
 	var events: Array[Dictionary] = []
 	solo._collect_stage_objects(0, events)
-	check(p.stars == stars + 6 and p.branch_collected.has(10), "Side bonus doubles to six")
+	check(p.stars == stars + 6 and p.branch_collected.has(bonus_id), "Side bonus doubles to six")
 	var saved = Model.restore(JSON.parse_string(JSON.stringify(solo.snapshot())))
 	check(saved.players[0].stars == p.stars and saved.players[0].crown == p.crown and saved.players[0].trail_taken.has(crown_id), "Save preserves the timer, pickup and points")
 	solo._tick_effects(p, 7.0)

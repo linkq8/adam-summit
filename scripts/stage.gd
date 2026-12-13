@@ -332,14 +332,9 @@ func draw_rewards() -> void:
 	# independently of pickups and hazards in the live layer.
 	for i in range(maxi(1, row_first), mini(row_end, model.course_steps)):
 		var row: Dictionary = model.platforms[i]
-		if row.has("branch_x") and not p.branch_collected.has(i):
-			# Keep the bonus clear of the underside of the next platform.
-			var bonus: Vector2 = row.bonus_at
-			var next: Dictionary = model.platforms[i + 1]
-			if absf(bonus.x - next.x) < next.w * 0.5 + next.get("move_amplitude", 0.0) + 15:
-				bonus.y = maxf(bonus.y, minf(next.y + 26, row.branch_y - 14))
-			badge(6, bonus, 30)
-		if not row.moving and model.platform_exists(index, i) and not p.collected.has(i):
+		if row.has("bonus_at") and not p.branch_collected.has(i):
+			badge(6, row.bonus_at, 30)
+		if row.get("star", false) and model.platform_exists(index, i) and not p.collected.has(i):
 			badge(16, model.star_position(i), 23)
 	trail_batch.submit(reward_canvas, TRAILS)
 	trail_batch.clear()
@@ -414,11 +409,6 @@ func _draw() -> void:
 			geometry.line(Vector2(x + 13, y + 18), Vector2(x + 8, y + 14), Color("ffdf90"), 2)
 		if plat.checkpoint and i > 0 and i < model.course_steps:
 			object_on_surface(Art.CHECKPOINT, Vector2(x - w * 0.32, y), 38)
-		if plat.moving and not model.endless and not player.collected.has(i):
-			var at: Vector2 = model.star_position(i)
-			var above := reward_focus - at.y
-			var alpha := smoothstep(-290.0, -160.0, above) * (1.0 - smoothstep(275.0, 455.0, above))
-			if alpha > 0.0: badge(16, at - Vector2(0, camera), 23, Color(1, 1, 1, alpha))
 		if plat.enemy:
 			var crab: bool = model.world in [3, 4]
 			var flip := not crab and cos(time * 1.6 + i) < 0
@@ -636,7 +626,7 @@ func draw_finish(at: Vector2) -> void:
 			star(at + Vector2((i - 5.5) * 25, -200 + phase * 160), 5, Color("ffda86"))
 
 func camera_for(p: Dictionary, shown_position: Vector2 = Vector2.INF, shown_camera: float = INF) -> float:
-	# The simulation camera only moves upward. Following it directly can clip
+	# Following the simulation camera directly can clip
 	# a still-reachable landing during descent, before the rescue threshold.
 	# Reserve room below the feet for a reachable landing and its artwork.
 	# The taller first-stage jump needs additional space. This presentation
