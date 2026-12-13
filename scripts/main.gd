@@ -469,11 +469,10 @@ func clear_modal() -> void:
 func portrait(parent: Node, row: int, at: Vector2, height: float, frame: int = 0, pack_override: int = -1) -> Wardrobe:
 	var sprite := Wardrobe.new()
 	sprite.style(row, pack_override if pack_override >= 0 else (preview_pack if state == "wardrobe" else backpack))
-	sprite.pose(frame)
+	sprite.frame = frame
 	sprite.position = at + Vector2(0, height / 2)
 	sprite.set_meta("rest", sprite.position)
 	sprite.face(1, height)
-	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	parent.add_child(sprite)
 	return sprite
 
@@ -1643,14 +1642,9 @@ func _process(dt: float) -> void:
 		help_time += dt
 		if state in ["lobby", "tutorial"]:
 			var phase := fmod(help_time, 3.6 if state == "lobby" else 2.0)
-			var t := clampf((phase - 0.50) / 0.84, 0, 1)
-			if t > 0 and t < 1:
-				illustration.flight(t, Wardrobe.jump_frame((t * 2 - 1) * Model.JUMP, 0))
-			else:
-				var bend := smoothstep(0.32, 0.50, phase) * (1.0 - smoothstep(1.34, 1.54, phase))
-				illustration.ground(bend)
+			var jump := Wardrobe.jump_for_stage(level, 0 if endless_mode or (player_count == 1 and solo_endless_selected) else -1)
+			var lift := illustration.demonstrate(jump, phase)
 			var rest: Vector2 = illustration.get_meta("rest")
-			var lift := 4.0 * t * (1.0 - t)
 			var arc := lift * float(illustration.get_meta("jump_height", 27.0))
 			if foot_shadow != null: animate_trail(lift)
 			illustration.position = rest - Vector2(0, arc)

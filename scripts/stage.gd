@@ -76,7 +76,6 @@ var impact_spring := false
 var impact_row := -1
 var row_first := 0
 var row_end := 0
-var old_frame := -1
 var old_row := -1
 var old_pack := -1
 var effect_kind := -1
@@ -144,35 +143,36 @@ func _process(dt: float) -> void:
 	if invalidate or damage_changed or prior_first != row_first or prior_end != row_end or taken != reward_count:
 		reward_canvas.queue_redraw()
 		reward_count = taken
-	var frame := Wardrobe.flight_frame(p.v.y, p.squash, p.hold, p.finish)
-	# Hold the contact for one displayed tick. At 200% the second tick can
-	# already be airborne by the time the renderer receives the bounce.
-	if frame == 7 and p.hold <= 0 and model.elapsed - impact_at >= 0.016:
-		frame = Wardrobe.jump_frame(p.v.y, 0.0)
-	if game.state == "countdown": frame = 0
-	if game.state == "paused" and not reconfigure and old_frame >= 0: frame = old_frame
+	var touch: bool = p.squash >= 0.89 and model.elapsed - impact_at < 0.016
 	var row: int = game.player_outfits[index] if game.player_count > 1 else game.costume
 	var pack: int = game.player_packs[index] if game.player_count > 1 else game.backpack
 	if row != old_row or pack != old_pack:
 		hero.style(row, pack)
 		old_pack = pack
-	old_frame = frame; old_row = row
+		old_row = row
 	# Do not interpolate across the bounce or show a crouched pose hovering
 	# one fixed tick above its ledge at high speed.
-	if frame == 7 and p.hold <= 0 and model.elapsed - impact_at < 0.04:
+	if touch and p.hold <= 0 and p.finish < 0:
 		shown = impact_point
 	hero.position = Vector2(shown.x, shown.y - camera)
 	hero.visible = p.invisible <= 0 or p.landing_flash > 0
 	landing = predicted_landing(p)
 	if reconfigure or game.state != "paused":
-		if frame == 0 or reconfigure:
+		var floor_id: int = model.endless_base + p.highest if model.endless else -1
+		var jump := Wardrobe.jump_for_stage(model.level, floor_id)
+		if game.state == "countdown" or reconfigure:
 			facing = p.face
 		elif absf(p.v.x) >= 42.0 and signf(p.v.x) == p.face:
 			facing = p.face
 		hero.face(facing, model.actor_height)
-		if frame == 0 or frame >= 7:
+		if game.state == "countdown":
 			flight_phase = 0.0
-			hero.pose(frame)
+			hero.frame = Wardrobe.IDLE
+		elif p.finish >= 0:
+			hero.frame = Wardrobe.VICTORY_FRAME
+		elif touch or p.hold > 0:
+			flight_phase = 0.0
+			hero.frame = Wardrobe.jump_frame(jump, Wardrobe.Step.LAND)
 		else:
 			var speed: float = maxf(launch_speed, -p.v.y) if p.v.y < 0 else model.jump_speed
 			var phase: float = 0.5 + 0.5 * p.v.y / speed
@@ -181,7 +181,7 @@ func _process(dt: float) -> void:
 				phase = lerpf(0.76, phase, smoothstep(0, 54, landing.y - p.p.y))
 			# Moving out of range of a ledge should never tuck the legs again.
 			flight_phase = maxf(phase, flight_phase) if p.v.y > 0 else phase
-			hero.flight(flight_phase, frame)
+			hero.flight(jump, flight_phase)
 	hero.modulate.a = 0.7 if p.invulnerable > 0 else 1.0
 	if game.state == "racing":
 		if not sparkles.is_empty(): step_particles(sparkles, dt, 140.0)

@@ -26,30 +26,34 @@ func run() -> void:
 		game.low_detail = false
 		game.level = 0
 		game.unlocked = 0
-		for suit in range(4):
-			game.costume = suit
-			game.show_lobby()
-			var title: TextureRect = game.modal.get_node("AdventureTitle")
-			var play: Button = game.modal.get_node("MenuAction0")
-			var ledge: TextureRect = game.modal.get_node("SummitLedge")
-			check(title.texture != null and title.accessibility_name == "مغامرات آدم", "Title art keeps an Arabic name")
-			check(not ledge.get_rect().intersects(play.get_rect()), "Ledge clears the start button")
-			check(game.summit.keys != null and game.summit.styles.size() == 2, "Only two shared button styles")
-			check(game.home_stars.size() == 3, "A single trail survives a refresh")
-			var rest: Vector2 = game.illustration.position
-			game._process(0.92)
-			check(game.illustration.position.y < rest.y and game.foot_shadow.scale.x < 1, "Shadow follows the apex")
-			var sprite = game.illustration
-			var visible := Rect2(sprite.position, Vector2.ZERO)
-			for vertex in sprite.current.points:
-				visible = visible.expand(sprite.transform * vertex)
-			check(not title.get_rect().intersects(visible), "Raised fist clears title")
-			game._process(0.8)
-			check(game.illustration.position.is_equal_approx(rest), "Feet return to the ledge")
-			game.low_detail = true
-			game._process(1.97)
-			check(game.illustration.position == rest, "Reduced effects stop the demo")
-			game.low_detail = false
+		for preview_level in [0, 1]:
+			game.level = preview_level
+			for suit in range(4):
+				game.costume = suit
+				game.show_lobby()
+				var title: TextureRect = game.modal.get_node("AdventureTitle")
+				var play: Button = game.modal.get_node("MenuAction0")
+				var ledge: TextureRect = game.modal.get_node("SummitLedge")
+				check(title.texture != null and title.accessibility_name == "مغامرات آدم", "Title art keeps an Arabic name")
+				check(not ledge.get_rect().intersects(play.get_rect()), "Ledge clears the start button")
+				check(game.summit.keys != null and game.summit.styles.size() == 2, "Only two shared button styles")
+				check(game.home_stars.size() == 3, "A single trail survives a refresh")
+				var rest: Vector2 = game.illustration.position
+				game._process(0.92)
+				check(game.illustration.position.y < rest.y and game.foot_shadow.scale.x < 1, "Shadow follows the apex")
+				var sprite = game.illustration
+				check(sprite.frame == (5 if preview_level == 0 else 13), "Lobby previews the selected stage jump")
+				var cell: Rect2i = Rect2i(sprite.frame_coords * game.Wardrobe.CELL, game.Wardrobe.CELL)
+				var used: Rect2i = sprite.texture.get_image().get_region(cell).get_used_rect()
+				var visible: Rect2 = sprite.transform * Rect2(sprite.offset + Vector2(used.position), Vector2(used.size))
+				check(not title.get_rect().intersects(visible), "Raised fist clears title")
+				game._process(0.8)
+				check(game.illustration.position.is_equal_approx(rest), "Feet return to the ledge")
+				game.low_detail = true
+				game._process(1.97)
+				check(game.illustration.position == rest, "Reduced effects stop the demo")
+				game.low_detail = false
+		game.level = 0
 		game.enter_play_setup(1)
 		game.show_worlds()
 		var selected: Button = game.modal.find_child("Stage0", true, false)
