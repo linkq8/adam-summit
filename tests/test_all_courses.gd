@@ -95,7 +95,12 @@ func _layout(m) -> Array:
 func check_distribution(m) -> void:
 	var span := 0.0
 	var outer := [0, 0]
-	var last_reward := -2
+	var last_reward := -10
+	var last_star_y := INF
+	var side_stars := 0
+	var crown_row := -1
+	var after_crown := false
+	var after_magnet := false
 	var rewards := 0
 	var boots := 0
 	var crowns := 0
@@ -130,6 +135,7 @@ func check_distribution(m) -> void:
 			span += right - left
 		var kind: int = row.get("trail_kind", Model.Trail.NONE)
 		boots += int(kind == Model.Trail.BOOTS)
+		if kind == Model.Trail.CROWN: crown_row = i
 		crowns += int(kind == Model.Trail.CROWN)
 		springs += int(row.spring)
 		var pickup := row.has("box_id") or row.has("power_id") or row.has("secret_id")
@@ -138,13 +144,21 @@ func check_distribution(m) -> void:
 			check(not row.enemy and not row.orb and not row.mud and not row.sticky and not row.checkpoint and row.durability == 0, "Large icons never mask hazards")
 			last_large = i
 		if row.has("bonus_at") or row.get("star", false):
-			check(i - last_reward >= 2 and i != last_large, "Keep empty rows between star pickups")
-			check(not row.has("bonus_at") or (row.has("branch_x") and not row.get("star", false)), "One reward per fork")
+			var pos: Vector2 = row.get("bonus_at", m.star_position(i))
+			check(i - last_reward >= 10 and last_star_y - pos.y >= 780, "At most one star in the visible reward band")
+			check(i != last_large and row.durability == 0 and not row.moving and not row.checkpoint and not row.mud and not row.sticky and not row.enemy and not row.orb, "Stars stay clear of items and hazards")
+			if row.has("bonus_at"):
+				check(row.get("branch_safe", false) and not row.get("star", false), "The bonus is on a stable alternate route")
+				side_stars += 1
+			if crown_row > 0 and i > crown_row and i <= crown_row + 6: after_crown = true
+			if i > m.power_rows[1] and i <= m.power_rows[1] + 12: after_magnet = true
+			last_star_y = pos.y
 			last_reward = i
 			rewards += 1
 	check(added >= 34, "Course has enough small alternate landings: %d/%d has %d" % [m.level, m.difficulty, added])
 	check(span / (m.course_steps - 5) >= 420 and outer.min() >= 42, "Both edges get frequent landings")
-	check(rewards >= 30 and rewards <= 50, "Star pickups are sparse throughout the course")
+	check(rewards == 6 and side_stars == 1, "Five regular stars and one optional bonus per course")
+	check(after_crown and after_magnet, "The crown and magnet each have a star ahead")
 	check(boots == 2 and crowns == 1 and springs == 2, "Limit large assists in every chapter")
 	check(m.power_rows.size() == 3 and m.secret_rows.size() == 3 and m.box_rows.size() == 4, "All special pickups have a free row")
 

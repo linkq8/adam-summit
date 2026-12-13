@@ -1,9 +1,7 @@
 extends Sprite2D
 const OUTFITS := ["الطيّار", "المتسابق", "الكشّاف", "رائد الفضاء"]
-const OUTFIT_COST := [0, 0, 45, 120]
 const PACKS := ["ذهبية", "مرجانية", "بنفسجية"]
 const PACK_COLORS := [Color("ffbf35"), Color("ff7158"), Color("ba83ff")]
-const PACK_COST := [0, 60, 150]
 const CHARACTER_SHADER = preload("res://scripts/character.gdshader")
 const CHARACTER_PATHS := ["res://assets/characters/adam-pilot-v13.png", "res://assets/characters/adam-rally-v13.png", "res://assets/characters/adam-ranger-v13.png", "res://assets/characters/adam-space-v13.png"]
 

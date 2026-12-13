@@ -451,22 +451,36 @@ func _index_platforms() -> void:
 		# their own profile at contact using the actual takeoff position.
 		if plat.spring: plat.spring_target_x = spring_profile(i).target_x
 
-# Award one clearly visible pickup per stretch. Never stack a star and a
-# bonus on the same row or advertise a reward on top of an obstacle.
+# Six collectibles per climb. Space them around the actual crown and magnet
+# so each power still has a nearby star. All racers share the same layout.
 func _place_rewards() -> void:
-	var next := 1
-	var last_bonus := -6
+	var clear: Array[int] = []
+	var forks: Array[int] = []
+	var crown := 0
 	for i in range(1, course_steps):
-		if i < next: continue
 		var row := platforms[i]
-		if row.checkpoint or row.spring or row.mud or row.sticky or row.enemy or row.orb or row.moving or row.has("trail_kind") or row.get("drop_on_contact", false): continue
+		if row.get("trail_kind", Trail.NONE) == Trail.CROWN: crown = i
+		if row.checkpoint or row.spring or row.mud or row.sticky or row.enemy or row.orb or row.moving or row.has("trail_kind") or row.durability > 0: continue
 		if row.has("power_id") or row.has("box_id") or row.has("secret_id"): continue
-		if row.has("branch_x") and i - last_bonus >= 7 and i > 1:
-			row.bonus_at = _bonus_position(i, row)
-			last_bonus = i
-		else:
-			row.star = true
-		next = i + 2 + int((level + i) % 5 == 3)
+		var above := platforms[i + 1]
+		var half: float = above.w * 0.5 + above.get("move_amplitude", 0.0) + 18.0
+		if row.y - 34 - above.y >= 28 or absf(row.x - above.x) >= half:
+			clear.append(i)
+		if row.get("branch_safe", false):
+			var at := _bonus_position(i, row)
+			if at.y - above.y >= 31 or absf(at.x - above.x) >= half - 0.01:
+				forks.append(i)
+
+	var occupied: Array[int] = []
+	var bonus := _nearest_free(forks, 26, occupied)
+	if bonus > 0:
+		platforms[bonus].bonus_at = _bonus_position(bonus, platforms[bonus])
+		occupied.append(bonus)
+	for target in [crown + 4, power_rows[1] + 11, 4, 90, course_steps - 7]:
+		var i := _nearest_free(clear, target, occupied, 10)
+		if i > 0:
+			platforms[i].star = true
+			occupied.append(i)
 
 func _bonus_position(i: int, row: Dictionary) -> Vector2:
 	# A high side path can come very close to the next main ledge.
@@ -478,12 +492,6 @@ func _bonus_position(i: int, row: Dictionary) -> Vector2:
 	if y - above.y < 34 and absf(x - above.x) < half:
 		var edge: float = above.x + (half if x >= above.x else -half)
 		x = clampf(edge, maxf(26.0, x - 46), minf(WIDTH - 26, x + 46))
-		if absf(x - above.x) < half:
-			# Keep the collectible centered and visible over the two lips.
-			x = row.branch_x
-			y = row.branch_y - 25
-	if absf(x - above.x) < half:
-		y = maxf(y, minf(above.y + 26, row.branch_y - 14))
 	return Vector2(x, y)
 
 func spring_profile(from_index: int, launch_y: float = INF, launch_x: float = INF) -> Dictionary:

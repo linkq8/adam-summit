@@ -141,13 +141,22 @@ func run() -> void:
 	game.records = {}
 	var equipped_before_preview: int = game.costume
 	game.show_wardrobe(true)
-	game.preview_outfit = 2; game.preview_pack = 1
-	game.show_wardrobe()
-	check(game.modal.get_node("WearOutfit").disabled and game.costume == equipped_before_preview, "Locked wardrobe preview does not equip")
-	game.records = {"0": {"stars": 200}}
-	game.show_wardrobe()
+	for outfit in range(4):
+		for pack in range(3):
+			game.modal.get_node("Outfit%d" % outfit).pressed.emit()
+			game.modal.get_node("Bag%d" % pack).pressed.emit()
+			var wear: Button = game.modal.get_node("WearOutfit")
+			check(not wear.disabled and game.modal.find_child("Locked", true, false) == null, "All outfits and bags are free from the first launch")
+			check(game.costume == equipped_before_preview, "Preview waits for confirmation")
+			wear.pressed.emit()
+			check(game.costume == outfit and game.backpack == pack and game.records.is_empty(), "Equip without earning stars")
+			equipped_before_preview = game.costume
+			game.show_wardrobe(true)
+	game.records = {"0": {"stars": 200, "secrets": 3}}
+	game.modal.get_node("Outfit2").pressed.emit()
+	game.modal.get_node("Bag1").pressed.emit()
 	game.modal.get_node("WearOutfit").pressed.emit()
-	check(game.costume == 2 and game.backpack == 1, "Earned wardrobe items equip")
+	check(game.records["0"].stars == 200, "Wardrobe selections leave existing records intact")
 	game.costume = 0; game.backpack = 0
 	game.load_options()
 	check(game.costume == 2 and game.backpack == 1, "Wardrobe persists")

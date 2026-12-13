@@ -16,7 +16,8 @@ func _initialize() -> void:
 				break
 		check(race.players[0].finish > 0, "Full course reachable; assisted=" + str(assisted))
 		check(race.players[0].finish == race.players[1].finish, "Identical inputs produce a fair tie")
-		check(race.players[0].stars > 20, "Stars collectible across the level")
+		check(race.players[0].stars > 0 and race.players[0].stars == race.players[1].stars, "Both racers collect the same stars on the same path")
+		check(race.players[0].collected.size() + race.players[0].branch_collected.size() <= 6, "A climb contains at most six star pickups")
 		check(race.players[0].rescues == 0, "All jumps reachable without rescue")
 		print("COURSE assisted=%s time=%.3f stars=%d rescues=%d" % [assisted, race.players[0].finish, race.players[0].stars, race.players[0].rescues])
 	var race = Model.new(false)

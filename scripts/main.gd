@@ -1831,11 +1831,6 @@ func select_music() -> void:
 	music.stream = load("res://assets/audio/world%d.wav" % model.world)
 	apply_audio()
 
-func reward_stars() -> int:
-	var total := 0
-	for result in records.values(): total += maxi(0, int(result.get("stars", 0)))
-	return total
-
 func show_wardrobe(reset: bool = false) -> void:
 	if reset:
 		preview_outfit = costume
@@ -1846,7 +1841,6 @@ func show_wardrobe(reset: bool = false) -> void:
 		r.size.y = minf(1040, canvas_size.y - safe_top - safe_bottom)
 		r.position.y = safe_top + (canvas_size.y - safe_top - safe_bottom - r.size.y) / 2
 	var back := heading("أزياء آدم", return_to_play_menu, r)
-	var stars := reward_stars()
 	var x := 611.0 if tv else r.position.x
 	var w := 546.0 if tv else r.size.x
 	var y := r.end.y - (514 if tv else 399)
@@ -1858,7 +1852,6 @@ func show_wardrobe(reset: bool = false) -> void:
 	var swatches: Array[Button] = []
 	var d := minf(119.0 if tv else 107.0, gap - 10.0)
 	for id in range(4):
-		var open: bool = stars >= Wardrobe.OUTFIT_COST[id]
 		var at := Vector2(x + (id + 0.5) * gap - d / 2, y + (82 if tv else 64))
 		var b := button(modal, "", Rect2(at, Vector2.ONE * d), func(): preview_outfit = id; show_wardrobe(), id == preview_outfit, "swatch")
 		b.name = "Outfit%d" % id
@@ -1868,14 +1861,15 @@ func show_wardrobe(reset: bool = false) -> void:
 		swatches.append(b)
 		b.focus_neighbor_top = b.get_path_to(back)
 		b.accessibility_name = Wardrobe.OUTFITS[id]
-		b.accessibility_description = "متاح" if open else "تحتاج %d نجمة" % Wardrobe.OUTFIT_COST[id]
+		b.accessibility_description = "الزي المختار" if id == preview_outfit else "متاح"
 		var skin := b.get_theme_stylebox("normal") as StyleBoxFlat
 		skin.bg_color = Summit.OUTFITS[id].darkened(0.62)
 		skin.border_color = Summit.GOLD if id == preview_outfit else Summit.OUTFITS[id].darkened(0.25)
 		skin.set_border_width_all(4 if id == preview_outfit else 2)
 		Summit.garment(b, id, b.size / 2, d * 0.79)
-		if not open or id == preview_outfit: Summit.mark(b, not open, 31)
-		if id == preview_outfit: b.grab_focus()
+		if id == preview_outfit:
+			Summit.mark(b, false, 31)
+			b.grab_focus()
 	back.focus_neighbor_bottom = back.get_path_to(swatches[preview_outfit])
 	var bag_y := y + (241 if tv else 187)
 	menu_text(modal, "الحقيبة", Rect2(x + w - 178, bag_y, 155, 70), 31, Summit.PAPER, HORIZONTAL_ALIGNMENT_RIGHT)
@@ -1887,38 +1881,22 @@ func show_wardrobe(reset: bool = false) -> void:
 			focus_button("Bag%d" % id), false, "swatch")
 		bag.name = "Bag%d" % id
 		bag.accessibility_name = "حقيبة " + Wardrobe.PACKS[id]
-		var open: bool = stars >= Wardrobe.PACK_COST[id]
-		bag.accessibility_description = "متاحة" if open else "تحتاج %d نجمة" % Wardrobe.PACK_COST[id]
+		bag.accessibility_description = "الحقيبة المختارة" if id == preview_pack else "متاحة"
 		var skin := bag.get_theme_stylebox("normal") as StyleBoxFlat
 		skin.border_color = Summit.GOLD if preview_pack == id else Color("406594")
 		skin.set_border_width_all(3 if preview_pack == id else 1)
 		Summit.icon(bag, 9, Vector2(35,35), 43, Wardrobe.PACK_COLORS[id])
-		if not open or preview_pack == id: Summit.mark(bag, not open, 24)
+		if preview_pack == id: Summit.mark(bag, false, 24)
 		bag.focus_neighbor_top = bag.get_path_to(swatches[preview_outfit])
 		bags.append(bag)
 	for b in swatches: b.focus_neighbor_bottom = b.get_path_to(bags[preview_pack])
-	var price := maxi(Wardrobe.OUTFIT_COST[preview_outfit], Wardrobe.PACK_COST[preview_pack])
-	var allowed := stars >= price
-	if not allowed:
-		menu_text(modal, "ينقصك %d نجمة" % (price - stars), Rect2(x, bag_y + 69, w, 45), 24, Summit.GOLD)
-	var caption := "ارتدِ الزي"
-	if stars < price:
-		caption = "الحقيبة مقفلة" if stars < Wardrobe.PACK_COST[preview_pack] else "الزي مقفل"
-		if stars < mini(Wardrobe.PACK_COST[preview_pack], Wardrobe.OUTFIT_COST[preview_outfit]):
-			caption = "الزي والحقيبة مقفلان"
-	var wear := button(modal, caption, Rect2(x + 59, r.end.y - (126 if tv else 87), w - 118, 105 if tv else 87), func():
-		if reward_stars() < Wardrobe.OUTFIT_COST[preview_outfit] or reward_stars() < Wardrobe.PACK_COST[preview_pack]: return
+	var wear := button(modal, "ارتدِ الزي", Rect2(x + 59, r.end.y - (126 if tv else 87), w - 118, 105 if tv else 87), func():
 		costume = preview_outfit
 		backpack = preview_pack
 		save_options()
-		return_to_play_menu(), allowed)
+		return_to_play_menu(), true)
 	wear.name = "WearOutfit"
-	wear.disabled = not allowed
 	wear.focus_neighbor_top = wear.get_path_to(bags[preview_pack])
-	if not allowed:
-		wear.add_theme_color_override("font_disabled_color", Summit.MIST)
-		Summit.mark(wear, true, 34)
-		wear.get_node("Locked").position = Vector2(wear.size.x - 38, wear.size.y * 0.5 - 17)
 
 func show_players(focus_index: int = -1) -> void:
 	page("players")

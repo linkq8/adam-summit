@@ -6,7 +6,7 @@ func run() -> void:
 	game.storage_path = "user://wardrobe-capture-test.json"
 	root.add_child(game)
 	await process_frame
-	game.records = {"0": {"stars": 200}}
+	game.records = {}
 	game.show_wardrobe(true)
 	game.preview_outfit = 2; game.preview_pack = 1
 	game.show_wardrobe()

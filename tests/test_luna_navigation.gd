@@ -51,7 +51,7 @@ func run() -> void:
 	game.stop_audio()
 	game.set_physics_process(false)
 	game.unlocked = 14
-	game.records = {"0": {"stars": 300}}
+	game.records = {}
 	game.layout_ui()
 	game.show_lobby()
 	inspect_focus()
@@ -82,12 +82,11 @@ func run() -> void:
 				game.modal.get_node("Bag%d" % id).pressed.emit()
 				check(game.preview_pack == id and game.backpack == 0, "Preview does not overwrite saved gear")
 				check(root.gui_get_focus_owner().name == "Bag%d" % id, "Bag keeps controller focus")
-			selected = game.modal.get_node("Outfit3")
-			game.records = {}
-			selected.pressed.emit()
-			var locked: Button = game.modal.get_node("WearOutfit")
-			check(locked.disabled and locked.has_node("Locked") and locked.get_meta("kind") != "launch", "Disabled clothing must look locked")
-			game.records = {"0": {"stars": 300}}
+			game.modal.get_node("Outfit3").pressed.emit()
+			var wear: Button = game.modal.get_node("WearOutfit")
+			check(not wear.disabled and wear.get_meta("kind") == "launch", "Wear action available with no stars")
+			check(game.modal.find_child("Locked", true, false) == null, "No wardrobe padlocks on TV")
+			inspect_focus()
 		else:
 			for i in range(count):
 				check_garment(game.modal.get_node("RacerChoice%d" % (i * 3)), game.player_outfits[i])
@@ -111,6 +110,7 @@ func run() -> void:
 	for id in range(4):
 		var button: Button = game.modal.get_node("Outfit%d" % id)
 		check_garment(button, id)
+		check(not button.has_node("Locked"), "Phone outfits have no padlocks")
 		button.pressed.emit()
 		check(game.preview_outfit == id, "Selected outfit updates full preview")
 		check(game.modal.get_node("Outfit%d" % id).has_node("Selected"), "Selected icon stays marked")
