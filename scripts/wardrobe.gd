@@ -5,7 +5,7 @@ const PACKS := ["ذهبية", "مرجانية", "بنفسجية"]
 const PACK_COLORS := [Color("ffbf35"), Color("ff7158"), Color("ba83ff")]
 const PACK_COST := [0, 60, 150]
 const CHARACTER_SHADER = preload("res://scripts/character.gdshader")
-const CHARACTER_PATHS := ["res://assets/characters/adam-pilot-v10.png", "res://assets/characters/adam-rally-v10.png", "res://assets/characters/adam-ranger-v10.png", "res://assets/characters/adam-space-v10.png"]
+const CHARACTER_PATHS := ["res://assets/characters/adam-pilot-v11.png", "res://assets/characters/adam-rally-v11.png", "res://assets/characters/adam-ranger-v11.png", "res://assets/characters/adam-space-v11.png"]
 # Measured in the unscaled 3 x 3 source sheets. Sole positions are normalized
 # inside each cell. Keep the same visible standing height across all outfits.
 const CELL_PX := 418.0
@@ -13,7 +13,7 @@ const CELL_PX := 418.0
 # source pixels with their neighbors, even at the fingertips and soles.
 const ROW_START := [0, 0, 0, 423, 418, 418, 836, 836, 834]
 const ROW_END := [423, 418, 418, 836, 836, 834, 1254, 1254, 1254]
-const STANDING_PX := [405, 406, 410, 407]
+const STANDING_PX := [403, 405, 408, 405]
 const FOOT_ANCHORS := [
 	[Vector2(0.5203349, 0.9976359), Vector2(0.4354067, 0.992823), Vector2(0.4282297, 0.9712919), Vector2(0.5227273, 0.9733656), Vector2(0.4593301, 0.9545455), Vector2(0.4497608, 0.9807692), Vector2(0.465311, 0.9784689), Vector2(0.4880383, 0.9832536), Vector2(0.5023923, 0.9785714)],
 	[Vector2(0.5167464, 0.9881797), Vector2(0.4318182, 0.9808612), Vector2(0.4138756, 0.9736842), Vector2(0.5095694, 0.9927361), Vector2(0.4425837, 0.9736842), Vector2(0.4401914, 0.9951923), Vector2(0.4665072, 0.9808612), Vector2(0.4712919, 0.9808612), Vector2(0.507177, 0.9809524)],
@@ -26,10 +26,10 @@ const VICTORY_FRAME := 8
 # Y is measured relative to a common sole line at CELL_PX, accounting for
 # each frame’s transparent bottom margin and variable row height.
 const CROWN := [
-	[Vector2(170, 37), Vector2(173, 45), Vector2(173, 26), Vector2(161, 47), Vector2(175, 29), Vector2(168, 28)],
-	[Vector2(168, 43), Vector2(171, 47), Vector2(167, 23), Vector2(158, 41), Vector2(171, 27), Vector2(154, 26)],
-	[Vector2(165, 36), Vector2(167, 47), Vector2(172, 19), Vector2(158, 46), Vector2(168, 23), Vector2(163, 24)],
-	[Vector2(166, 39), Vector2(169, 43), Vector2(155, 24), Vector2(153, 41), Vector2(166, 34), Vector2(149, 26)],
+	[Vector2(183, 35), Vector2(185, 39), Vector2(189, 24), Vector2(173, 50), Vector2(188, 29), Vector2(190, 26)],
+	[Vector2(181, 37), Vector2(184, 39), Vector2(184, 15), Vector2(172, 39), Vector2(190, 20), Vector2(182, 23)],
+	[Vector2(181, 34), Vector2(182, 43), Vector2(189, 19), Vector2(171, 45), Vector2(188, 21), Vector2(194, 21)],
+	[Vector2(182, 35), Vector2(183, 39), Vector2(173, 20), Vector2(166, 42), Vector2(183, 27), Vector2(176, 23)],
 ]
 
 static func airborne_offset(outfit: int, frame: int, flip: bool) -> Vector2:

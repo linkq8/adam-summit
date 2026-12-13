@@ -1,5 +1,5 @@
 extends RefCounted
-const Wardrobe = preload("res://scripts/wardrobe.gd")
+const GARMENTS := "res://assets/ui/outfit-icons.png"
 const SKY := "res://assets/ui/luna-night.png"
 const PHONE := "res://assets/ui/luna-portrait.png"
 const MAP := "res://assets/ui/luna-atlas.png"
@@ -89,19 +89,20 @@ func launch_button(b: Button) -> void:
 	for kind in ["normal", "hover", "pressed", "disabled"]:
 		b.add_theme_stylebox_override(kind, styles[kind == "pressed" or kind == "disabled"])
 
-# Show a close-up from the very same standing frame used in play.
-# Crop just below the accessory so the four silhouettes are easy to compare.
-static func bust(parent: Control, id: int, center: Vector2, diameter: float) -> TextureRect:
+# Each icon shows the garment and its identifying accessory, without the
+# character. Keep the atlas out of gameplay when the menu is closed.
+static func garment(parent: Control, id: int, center: Vector2, diameter: float) -> TextureRect:
 	var frame := AtlasTexture.new()
-	frame.atlas = load(Wardrobe.CHARACTER_PATHS[id])
-	frame.region = Rect2([99, 85, 95, 79][id], 3, 216, 216)
+	frame.atlas = load(GARMENTS)
+	var cell := frame.atlas.get_size() / 2.0
+	# The astronaut's left cuff extends across the centre seam.
+	var rect := Rect2(Vector2(id % 2, id / 2) * cell, cell)
+	if id == 2: rect = rect.grow_individual(-0.015 * cell.x, 0, -0.034 * cell.x, 0)
+	if id == 3: rect = rect.grow_individual(0.007 * cell.x, 0, -0.014 * cell.x, 0)
+	frame.region = rect
 	frame.filter_clip = true
 	var art := TextureRect.new()
-	art.name = "Portrait"
-	var mask := ShaderMaterial.new()
-	mask.shader = preload("res://scripts/portrait.gdshader")
-	mask.set_shader_parameter("diameter", diameter)
-	art.material = mask
+	art.name = "Garment%d" % id
 	art.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	art.texture = frame

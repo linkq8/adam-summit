@@ -610,10 +610,10 @@ func choice_art(b: Button, label_text: String, center: Vector2) -> void:
 			island(b, level / 3, Rect2(center - Vector2(40,37), Vector2(80,74)))
 		&"ChooseOutfit":
 			if player_count == 1:
-				Summit.bust(b, costume, center, 68)
+				Summit.garment(b, costume, center, 74)
 			else:
 				for i in range(2):
-					Summit.bust(b, player_outfits[i], center + Vector2(i * 41 - 20, i * 7), 59)
+					Summit.garment(b, player_outfits[i], center + Vector2(i * 49 - 24, i * 7), 58)
 
 # The launch action and three illustrated destinations are shared by touch
 # and TV. A generated course has no stage to choose.
@@ -1829,7 +1829,7 @@ func show_wardrobe(reset: bool = false) -> void:
 	menu_text(modal, Wardrobe.OUTFITS[preview_outfit], Rect2(x, y, w, 52), 39, Summit.GOLD)
 	var gap := w / 4
 	var swatches: Array[Button] = []
-	var d := 113.0 if tv else 98.0
+	var d := minf(119.0 if tv else 107.0, gap - 10.0)
 	for id in range(4):
 		var open: bool = stars >= Wardrobe.OUTFIT_COST[id]
 		var at := Vector2(x + (id + 0.5) * gap - d / 2, y + (82 if tv else 64))
@@ -1846,7 +1846,7 @@ func show_wardrobe(reset: bool = false) -> void:
 		skin.bg_color = Summit.OUTFITS[id].darkened(0.62)
 		skin.border_color = Summit.GOLD if id == preview_outfit else Summit.OUTFITS[id].darkened(0.25)
 		skin.set_border_width_all(4 if id == preview_outfit else 2)
-		Summit.bust(b, id, b.size / 2, d - 8)
+		Summit.garment(b, id, b.size / 2, d * 0.79)
 		if not open or id == preview_outfit: Summit.mark(b, not open, 31)
 		if id == preview_outfit: b.grab_focus()
 	back.focus_neighbor_bottom = back.get_path_to(swatches[preview_outfit])
@@ -1918,11 +1918,13 @@ func show_players(focus_index: int = -1) -> void:
 			b.name = "RacerChoice%d" % index
 			b.accessibility_name = "اللاعب %d، %s" % [i + 1, names[category]]
 			b.add_theme_font_size_override("font_size", 25)
-			if category == 2 and remote_player != i and not slots[i] in Input.get_connected_joypads():
+			if category == 0:
+				Summit.garment(b, player_outfits[i], Vector2(35,26), 47)
+			elif category == 2 and remote_player != i and not slots[i] in Input.get_connected_joypads():
 				Summit.icon(b, 12, Vector2(39,27), 43, Summit.MINT)
 				b.accessibility_description = "اضغط الزر السفلي في يد التحكم للانضمام"
 			else:
-				Summit.icon(b, [2,9,10][category], Vector2(30,27), 31, Wardrobe.PACK_COLORS[player_packs[i]] if category == 1 else Summit.OUTFITS[player_outfits[i]])
+				Summit.icon(b, 9 if category == 1 else 10, Vector2(30,27), 31, Wardrobe.PACK_COLORS[player_packs[i]] if category == 1 else Summit.OUTFITS[player_outfits[i]])
 			controls.append(b)
 	var done := button(modal, "تم", Rect2(466, 582, 348, 98), return_to_play_menu, true)
 	done.name = "ConfirmRacers"

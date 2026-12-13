@@ -28,6 +28,20 @@ func inspect_focus() -> void:
 			check(visited.has(b), "D-pad cannot reach " + game.state + "/" + b.name)
 			check(not b.accessibility_name.is_empty(), "Unnamed control " + b.name)
 
+func check_garment(button: Button, id: int) -> void:
+	var art := button.get_node_or_null("Garment%d" % id) as TextureRect
+	check(art != null and not button.has_node("Portrait"), "Clothing choices use garments")
+	if not art: return
+	var frame := art.texture as AtlasTexture
+	check(frame != null and frame.atlas.resource_path == game.Summit.GARMENTS, "Garment has its own illustrated atlas")
+	if not frame: return
+	var bounds := Rect2(Vector2.ZERO, frame.atlas.get_size())
+	var cell := bounds.size * 0.5
+	var center := cell * Vector2(id % 2 + 0.5, id / 2 + 0.5)
+	check(bounds.encloses(frame.region) and frame.region.has_point(center), "Correct jacket for " + str(id))
+	check(frame.filter_clip and art.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Garment art leaves presses to the button")
+	check(Rect2(Vector2.ZERO, button.size).grow(1).encloses(art.get_rect()), "Jacket fits inside the button")
+
 func run() -> void:
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
@@ -57,6 +71,8 @@ func run() -> void:
 		game.setup_outfits()
 		inspect_focus()
 		if count == 1:
+			for id in range(4):
+				check_garment(game.modal.get_node("Outfit%d" % id), id)
 			var first := game.modal.get_node("Outfit0") as Button
 			var selected := first
 			for i in range(1, 4):
@@ -72,6 +88,9 @@ func run() -> void:
 			var locked: Button = game.modal.get_node("WearOutfit")
 			check(locked.disabled and locked.has_node("Locked") and locked.get_meta("kind") != "launch", "Disabled clothing must look locked")
 			game.records = {"0": {"stars": 300}}
+		else:
+			for i in range(count):
+				check_garment(game.modal.get_node("RacerChoice%d" % (i * 3)), game.player_outfits[i])
 		game.menu_back()
 		check(root.gui_get_focus_owner().name == "ChooseOutfit", "Clothing returns to its own setup row")
 	game.solo_endless_selected = true
@@ -87,6 +106,15 @@ func run() -> void:
 	game.layout_ui()
 	game.show_lobby()
 	inspect_focus()
+	check_garment(game.modal.get_node("ChooseOutfit"), game.costume)
+	game.setup_outfits()
+	for id in range(4):
+		var button: Button = game.modal.get_node("Outfit%d" % id)
+		check_garment(button, id)
+		button.pressed.emit()
+		check(game.preview_outfit == id, "Selected outfit updates full preview")
+		check(game.modal.get_node("Outfit%d" % id).has_node("Selected"), "Selected icon stays marked")
+	game.menu_back()
 	game.solo_endless_selected = true
 	game.show_lobby()
 	inspect_focus()
