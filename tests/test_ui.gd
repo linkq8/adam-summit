@@ -66,8 +66,8 @@ func run() -> void:
 	check(game.player_count == 1 and game.model.players.size() == 1, "Phones force single player")
 	check(is_zero_approx(game.views[0].position.x) and is_equal_approx(game.views[0].size.x, game.canvas_size.x), "Phone playfield reaches both screen edges")
 	check(not game.stages[0].draws_panel_background(), "Phone uses one seamless full-screen background")
-	check(is_equal_approx(game.stages[0].scale.x, game.views[0].size.x / game.model.WIDTH * 0.9), "Phone camera keeps its zoom across the wider arena")
-	check(is_equal_approx(game.stages[0].position.x, game.views[0].size.x * 0.05), "Zoomed playfield stays centered")
+	check(is_equal_approx(game.stages[0].scale.x, game.views[0].size.x / game.model.WIDTH), "Phone camera fills the width of the viewport")
+	check(is_zero_approx(game.stages[0].position.x), "The arena has no side gutters")
 	game.countdown = 0.001
 	game._physics_process(1.0 / 60)
 	check(is_instance_valid(game.guide_panel) and game.guide_panel.size.y <= 36, "Phone guidance uses a compact overlay")
@@ -83,7 +83,7 @@ func run() -> void:
 	preview_player.p = Vector2(game.model.platform_x(0), game.model.platforms[0].y - 150.0)
 	preview_player.v = Vector2(0, 180)
 	preview_player.highest = 0
-	check(game.stages[0].predicted_landing(preview_player) != Vector2.INF, "Descending player gets a reachable landing marker")
+	check(game.stages[0].predicted_landing(preview_player) != Vector2.INF, "The landing pose still anticipates contact without a marker")
 	var location: Vector2 = game.model.players[0].p
 	var original_model = game.model
 	root.size = Vector2i(1000, 800)

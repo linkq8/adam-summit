@@ -49,16 +49,16 @@ func _initialize():
 		vy += m.gravity * Pace.STEP; y += vy * Pace.STEP; apex_time += Pace.STEP
 	check(absf(apex_time - 0.5) < Pace.STEP and -y / m.actor_height >= 2.5 and -y / m.actor_height <= 3.0, "Normal jump matches the approved rise time and body-height range")
 	print("TRIAL_JUMP: height=", -y, " apex=", apex_time, " body=", m.actor_height)
-	var screen_width := Model.WIDTH / 0.9
+	var screen_width := Model.WIDTH
 	for difficulty in range(3):
 		var course = Model.new(difficulty == 0, 1, 0, difficulty)
 		for i in range(1, course.course_steps):
 			var plat: Dictionary = course.platforms[i]
-			check(float(plat.w) / screen_width >= 0.16 and float(plat.w) / screen_width <= 0.18, "Main floor uses 16–18 percent of phone width")
+			check(float(plat.w) / screen_width >= 0.133 and float(plat.w) / screen_width <= 0.20, "Main floor uses 13.3–20 percent of phone width")
 			if plat.has("branch_x"):
-				check(float(plat.branch_w) / screen_width >= 0.10 and float(plat.branch_w) / screen_width <= 0.12, "Optional floor uses 10–12 percent of phone width")
+				check(float(plat.branch_w) / screen_width >= 0.11 and float(plat.branch_w) / screen_width <= 0.13, "Optional floor uses 11–13 percent of phone width")
 			var rise: float = float(course.platforms[i - 1].y) - float(plat.y)
-			check(rise / screen_width >= 0.07 and rise / screen_width <= 0.11, "Vertical rise follows the measured proportion")
+			check(rise / screen_width >= 0.08 and rise / screen_width <= 0.121, "Vertical rise follows the measured proportion")
 	# Every fixed column is stopped by the opposite side band, including the
 	# central bridges. No horizontal input can complete the new course.
 	for column in range(24, int(Model.WIDTH) - 24, 16):

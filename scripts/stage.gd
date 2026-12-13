@@ -52,7 +52,6 @@ var index := 0
 var hero: Wardrobe
 var launch_speed := Model.JUMP
 var facing := 1.0
-var landing := Vector2.INF
 var flight_phase := 0.0
 var sparkles: Array[Dictionary] = []
 var debris: Array[Dictionary] = []
@@ -60,6 +59,7 @@ var marks: Node2D
 var screen_fx: Node2D
 var terrain: Array[Tile] = []
 var branches: Array[Tile] = []
+var ledges: Array[Tile] = []
 var configured_model: RefCounted
 var configured_base := -1
 var row_margin := 0.0
@@ -168,7 +168,6 @@ func _process(dt: float) -> void:
 		shown = impact_point
 	hero.position = Vector2(shown.x, shown.y - camera)
 	hero.visible = p.invisible <= 0 or p.landing_flash > 0
-	landing = predicted_landing(p)
 	if reconfigure or game.state != "paused":
 		var floor_id: int = model.endless_base + p.highest if model.endless else -1
 		var jump := Wardrobe.jump_for_stage(model.level, floor_id)
@@ -189,8 +188,10 @@ func _process(dt: float) -> void:
 			var speed: float = maxf(launch_speed, -p.v.y) if p.v.y < 0 else model.jump_speed
 			var phase: float = 0.5 + 0.5 * p.v.y / speed
 			# Early contact on a high ledge must also show extended legs.
-			if phase > 0.52 and phase < 0.76 and landing.is_finite():
-				phase = lerpf(0.76, phase, smoothstep(0, 54, landing.y - p.p.y))
+			if phase > 0.52 and phase < 0.76:
+				var contact := predicted_landing(p)
+				if contact.is_finite():
+					phase = lerpf(0.76, phase, smoothstep(0, 54, contact.y - p.p.y))
 			# Moving out of range of a ledge should never tuck the legs again.
 			flight_phase = maxf(phase, flight_phase) if p.v.y > 0 else phase
 			hero.flight(jump, flight_phase)
@@ -200,7 +201,7 @@ func _process(dt: float) -> void:
 		if not debris.is_empty(): step_particles(debris, dt, 420.0)
 		effect_time = maxf(0.0, effect_time - dt)
 	if terrain_dirty: terrain_canvas.queue_redraw()
-	if terrain_dirty or damage_changed or not debris.is_empty() or had_debris:
+	if damage_changed or not debris.is_empty() or had_debris:
 		marks.queue_redraw()
 	had_debris = not debris.is_empty()
 	var ink_alpha := minf(1.0, p.ink / 0.24)
@@ -237,6 +238,8 @@ func impact(spring: bool) -> void:
 	var side_y: float = plat.get("branch_y", main_y)
 	var contact_y: float = p.p.y - minf(0.0, p.v.y) / 60.0 if p.squash < 0.99 else p.p.y
 	impact_point.y = side_y if absf(contact_y - side_y) < absf(contact_y - main_y) else main_y
+	if plat.has("ledge") and absf(contact_y - plat.ledge.y) < absf(contact_y - impact_point.y):
+		impact_point.y = plat.ledge.y
 	impact_at = game.model.elapsed
 	impact_spring = spring
 
@@ -294,9 +297,11 @@ func predicted_landing(player: Dictionary) -> Vector2:
 			best = project_surface(player, best, plat.x, plat.y, plat.w, i if plat.moving else -1)
 		if model.branch_exists(index, i):
 			best = project_surface(player, best, plat.branch_x, plat.get("branch_y", plat.y), plat.branch_w, -1)
+		if plat.has("ledge"):
+			best = project_surface(player, best, plat.ledge.x, plat.ledge.y, plat.ledge.w, -1, 0.0)
 	return best
 
-func project_surface(player: Dictionary, best: Vector2, x: float, y: float, width: float, moving: int) -> Vector2:
+func project_surface(player: Dictionary, best: Vector2, x: float, y: float, width: float, moving: int, padding: float = -1.0) -> Vector2:
 	var fall: float = y - player.p.y
 	if y >= best.y or fall < 0.0 or fall > 330.0: return best
 	var gravity: float = game.model.gravity
@@ -305,7 +310,7 @@ func project_surface(player: Dictionary, best: Vector2, x: float, y: float, widt
 	var flight := 2.0 * fall / (sqrt(vy * vy + 2.0 * gravity * fall) + vy)
 	var projected := clampf(player.p.x + player.v.x * flight, 24.0, Model.WIDTH - 24.0)
 	if moving >= 0: x = game.model.platform_x(moving, game.model.elapsed + flight)
-	if absf(projected - x) > width * 0.5 + game.model.landing_half_width: return best
+	if absf(projected - x) > width * 0.5 + (game.model.landing_half_width if padding < 0 else padding): return best
 	return Vector2(projected, y)
 
 func star(at: Vector2, radius: float, tint: Color = Color("ffce4c")) -> void:
@@ -382,8 +387,6 @@ func _draw() -> void:
 		if y < -140 or y > view_height + 90: continue
 		if plat.has("secret_id") and not player.secrets.has(plat.secret_id):
 			badge(15, model.secret_position(plat.secret_id) - Vector2(0, camera), 42)
-		if branches[i].visible and plat.get("shortcut", false):
-			draw_shortcut_marker(Vector2(plat.branch_x + (28 if plat.branch_x < Model.CENTER else -28), plat.branch_y - camera - 13))
 		if plat.has("trail_kind"):
 			draw_trail(i, plat, player, y, time)
 		if not model.platform_exists(index, i): continue
@@ -425,9 +428,6 @@ func _draw() -> void:
 			badge(13, orb, 49)
 		if i == model.course_steps and not model.endless:
 			draw_finish(Vector2(x, y))
-	if landing != Vector2.INF:
-		var proximity := 1.0 - clampf((landing.y - player.p.y) / 330.0, 0.0, 1.0)
-		badge(14, landing - Vector2(0, camera + 10), 40 + 10 * proximity)
 	if model.surprise_mode:
 		for box_id in range(Model.BOX_STEPS.size()):
 			if player.boxes_taken.has(box_id): continue
@@ -485,9 +485,6 @@ func draw_spring_guide(at: Vector2, horizontal_delta: float) -> void:
 	var side := Vector2(10, lean * 4)
 	geometry.polyline(PackedVector2Array([at - side + Vector2(0, 6), at, at + side + Vector2(0, 6)]), Color("ffcc39"), 4, true)
 
-func draw_shortcut_marker(at: Vector2) -> void:
-	geometry.polyline(PackedVector2Array([at + Vector2(-9, 7), at, at + Vector2(9, 7)]), Color("ffd96e"), 4, true)
-
 static var shard := PackedVector2Array([Vector2(-7, -4), Vector2(5, -6), Vector2(8, 3), Vector2(-2, 7)])
 func crumble(at: Vector2, width: float) -> void:
 	if game.low_detail: return
@@ -500,6 +497,7 @@ func draw_terrain() -> void:
 	for i in range(row_first, row_end):
 		if terrain[i].visible: submit_tile(terrain[i])
 		if branches[i].visible: submit_tile(branches[i])
+		if ledges[i].visible: submit_tile(ledges[i])
 	terrain_batch.submit(terrain_canvas, PLATFORM)
 
 func submit_tile(tile: Tile) -> void:
@@ -510,28 +508,6 @@ func draw_platform_marks() -> void:
 	if not is_visible_in_tree() or game == null or game.model == null or index >= game.model.players.size(): return
 	mark_batch.clear()
 	var model = game.model
-	for i in range(row_first, row_end):
-		var plat: Dictionary = model.platforms[i]
-		if branches[i].visible and plat.get("branch_fragile", false):
-			var at := Vector2(plat.branch_x, plat.branch_y)
-			mark_batch.polyline(PackedVector2Array([at + Vector2(-6, 0), at + Vector2(0, 5), at + Vector2(5, 2), at + Vector2(9, 7)]), Color("8e433c"), 2.5, true)
-		if not terrain[i].visible: continue
-		var remaining: int = model.remaining_jumps(index, i)
-		var y: float = plat.y
-		if remaining <= 0: continue
-		var x: float = model.platform_x(i)
-		# After its first contact the two-use floor switches to the one-use art.
-		if plat.durability == 2 and remaining == 1:
-			mark_batch.circle(Vector2(x, y + 5), 2.5, Color("ffdb58"))
-		if bool(plat.get("drop_on_contact", false)):
-			var warning := Vector2(x, y - 22)
-			mark_batch.circle(warning - Vector2(0, 8), 15.0, Color("952a4e"))
-			mark_batch.polyline(PackedVector2Array([warning + Vector2(-10, -6), warning, warning + Vector2(10, -6)]), Color("fff1a6"), 4.0, true)
-			mark_batch.line(warning + Vector2(0, -18), warning + Vector2(0, -7), Color("fff1a6"), 3.0, true)
-		elif bool(plat.get("instant_break", false)):
-			# Keep the warning attached to the thin ledge even before its star appears.
-			var warning := Vector2(x, y - 6)
-			mark_batch.polyline(PackedVector2Array([warning + Vector2(-7, -5), warning, warning + Vector2(7, -5)]), Color("a1322f"), 3.0, true)
 	for piece in debris:
 		var tint: Color = CHIPS[model.world]
 		var shape := Transform2D(piece.vel.x * (0.55 - piece.life) * 0.12, piece.pos)
@@ -636,6 +612,8 @@ func camera_for(p: Dictionary, shown_position: Vector2 = Vector2.INF, shown_came
 	var reserve := 280.0
 	if game != null and game.model != null and not game.model.endless:
 		reserve = 400.0
+	# Leave headroom even on an unfolded phone in landscape.
+	reserve = minf(reserve, view_height - 135.0)
 	return maxf(climb_camera, position.y + reserve - view_height)
 
 func configure_terrain() -> void:
@@ -652,19 +630,21 @@ func configure_terrain() -> void:
 	animated.clear()
 	for i in range(model.platforms.size()):
 		var row: Dictionary = model.platforms[i]
-		if row.spring or row.mud or row.sticky or row.moving or row.checkpoint or row.enemy or row.orb or row.has("trail_kind") or row.has("secret_id") or row.get("shortcut", false) or i == model.course_steps:
+		if row.spring or row.mud or row.sticky or row.moving or row.checkpoint or row.enemy or row.orb or row.has("trail_kind") or row.has("secret_id") or i == model.course_steps:
 			animated.append(i)
 	ink_cache_seed = -1
 	fx_seed = -2
 	for i in range(row_first, row_end):
 		terrain[i].visible = false
 		branches[i].visible = false
+		ledges[i].visible = false
 	row_margin = model.branch_margin + 150.0
 	row_first = 0
 	row_end = 0
 	while terrain.size() < model.platforms.size():
 		terrain.append(Tile.new())
 		branches.append(Tile.new())
+		ledges.append(Tile.new())
 
 func update_tiles(camera: float, refresh: bool) -> bool:
 	var model = game.model
@@ -682,7 +662,8 @@ func update_tiles(camera: float, refresh: bool) -> bool:
 	visible_end = clip_end
 	for i in range(row_first, row_end):
 		if i < first or i >= end:
-			dirty = dirty or terrain[i].visible or branches[i].visible
+			dirty = dirty or terrain[i].visible or branches[i].visible or ledges[i].visible
+			ledges[i].visible = false
 			terrain[i].visible = false
 			branches[i].visible = false
 	row_first = first
@@ -704,19 +685,20 @@ func update_tiles(camera: float, refresh: bool) -> bool:
 			tile.position = pos
 		dirty = dirty or tile.visible != show_main
 		tile.visible = show_main
+		var ledge := ledges[i]
+		var show_ledge := false
+		if plat.has("ledge") and in_view(plat.ledge.y, camera):
+			show_ledge = true
+			if refresh or not ledge.visible:
+				ledge.register(plat.ledge.w, Art.platform_id(model.world, 1))
+				ledge.position = Vector2(plat.ledge.x, plat.ledge.y) + ledge.offset
+		dirty = dirty or ledge.visible != show_ledge
+		ledge.visible = show_ledge
 		var branch := branches[i]
 		var show_branch := false
 		if model.branch_exists(index, i):
 			var y: float = plat.get("branch_y", plat.y)
-			var enter := y - view_height - 90.0
-			var leave := y + 90.0
-			if camera <= enter:
-				branch_max = minf(branch_max, enter)
-			elif camera >= leave:
-				branch_min = maxf(branch_min, leave)
-			else:
-				branch_min = maxf(branch_min, enter)
-				branch_max = minf(branch_max, leave)
+			if in_view(y, camera):
 				show_branch = true
 				if refresh or not branch.visible:
 					branch.register(plat.branch_w, Art.platform_id(model.world, 2 if plat.get("branch_fragile", false) else 1))
@@ -724,3 +706,17 @@ func update_tiles(camera: float, refresh: bool) -> bool:
 		dirty = dirty or branch.visible != show_branch
 		branch.visible = show_branch
 	return dirty
+
+# Reuse the terrain batch until a side surface crosses a culling boundary.
+func in_view(y: float, camera: float) -> bool:
+	var enter := y - view_height - 90.0
+	var leave := y + 90.0
+	if camera <= enter:
+		branch_max = minf(branch_max, enter)
+		return false
+	if camera >= leave:
+		branch_min = maxf(branch_min, leave)
+		return false
+	branch_min = maxf(branch_min, enter)
+	branch_max = minf(branch_max, leave)
+	return true

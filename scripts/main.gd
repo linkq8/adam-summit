@@ -257,8 +257,6 @@ static func canvas_for_pixels(pixels: Vector2, television: bool = false) -> Vect
 	var aspect := pixels.x / maxf(pixels.y, 1.0)
 	return Vector2(maxf(540.0, 800.0 * aspect), maxf(800.0, 540.0 / aspect))
 
-const WORLD_ZOOM := 0.90
-
 func layout_ui() -> void:
 	drag_id = -1
 	layout_pending = false
@@ -294,8 +292,8 @@ func layout_ui() -> void:
 		var x := 0.0 if phone_view else (12 + i * (w + 12) if player_count > 1 else (canvas_size.x - w) / 2)
 		views[i].position = Vector2(x, field_top)
 		views[i].size = Vector2(w, maxf(240, canvas_size.y - field_top - field_bottom))
-		stages[i].scale = Vector2.ONE * w / Model.WIDTH * WORLD_ZOOM
-		stages[i].position.x = (w - Model.WIDTH * stages[i].scale.x) * 0.5
+		stages[i].scale = Vector2.ONE * w / Model.WIDTH
+		stages[i].position.x = 0.0
 		stages[i].view_height = views[i].size.y / stages[i].scale.y
 		views[i].visible = state in ["racing", "countdown", "paused", "finish"] and i < player_count
 	build_hud()

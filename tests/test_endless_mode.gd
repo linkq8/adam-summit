@@ -15,12 +15,14 @@ func run() -> void:
 	check(easy_start.endless and easy_start.player_count == 1, "Endless mode is solo")
 	var last_boot := -100
 	var last_base := -1
+	var ledges := 0
 	for tick in range(60 * 900):
 		easy_start.step(1.0 / 60.0, Vector2(easy_start.autopilot(0), 0))
 		if easy_start.endless_base != last_base:
 			last_base = easy_start.endless_base
 			for i in range(16):
 				var row: Dictionary = easy_start.platforms[i]
+				if row.has("ledge"): ledges += 1
 				check(not row.has("star") and not row.has("bonus_at"), "Height-only mode has no reward clutter")
 				if row.get("trail_kind") == Model.Trail.BOOTS:
 					check(i + last_base - last_boot >= 36, "Space boots across recycled sections")
@@ -28,6 +30,7 @@ func run() -> void:
 		if easy_start.endless_base >= 768 or easy_start.ended:
 			break
 	check(easy_start.endless_base >= 768 and not easy_start.ended, "Narrow high-altitude reversals remain reachable through repeated recycling")
+	check(ledges > last_base / 4, "Recycled sections keep providing alternate landings")
 	check(easy_start.platforms.size() == Model.STEPS + 1, "Old endless platforms are recycled at a fixed memory cost")
 	check(easy_start.endless_score > 15000, "Score records the highest elevation")
 	var opening = Model.new(false, 1, 0, 1, true)

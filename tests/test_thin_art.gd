@@ -44,6 +44,12 @@ func run():
 				var bid: int = Art.platform_id(game.model.world,2 if plat.get("branch_fragile",false) else 1)
 				var lip: float = branch.position.y + stage.terrain_canvas.position.y + stage.render_camera + float(Art.LANDING_LIPS[bid]) * branch.scale.y
 				check(absf(lip - float(plat.get("branch_y",plat.y))) < 0.01, "Alternate painted lip coincides with collision %d/%d: %f vs %f" % [level,row,lip,float(plat.get("branch_y",plat.y))])
+			if plat.has("ledge"):
+				var ledge = stage.ledges[row]
+				var lid: int = Art.platform_id(game.model.world, 1)
+				var top: float = ledge.position.y + float(Art.LANDING_LIPS[lid]) * ledge.scale.y
+				check(ledge.visible and absf(top - plat.ledge.y) < 0.01, "Small ledge art matches the landing height")
+				check_thickness(ledge, plat.ledge.w)
 			if plat.mud:
 				var patch: Rect2 = game.Stage.mud_rect(plat.x, plat.y, plat.mud_half_width)
 				check(is_equal_approx(patch.get_center().x, plat.x) and is_equal_approx(patch.size.x, plat.mud_half_width * 2), "Paint only the actual mud hit area")

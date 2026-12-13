@@ -21,11 +21,13 @@ func run():
 	stage.ink_canvas.draw.connect(func(): counts.ink += 1)
 	stage.screen_fx.draw.connect(func(): counts.flash += 1)
 	var p: Dictionary = game.model.players[0]
+	check(stage.mark_batch.indices.is_empty(), "No floating warnings on intact floors")
 	var visible := 0
 	for i in range(stage.terrain.size()):
 		if stage.terrain[i].visible: visible += 1
 		if stage.branches[i].visible: visible += 1
-	check(stage.terrain_batch.points.size() == visible * 4, "Every visible main/branch platform is included exactly once")
+		if stage.ledges[i].visible: visible += 1
+	check(stage.terrain_batch.points.size() == visible * 4, "Every visible platform is included exactly once")
 	p.camera -= 0.1; p.p.y -= 0.1
 	await settle()
 	check(counts.terrain == 0 and counts.marks == 0, "Subpixel scrolling translates cached terrain and marks")
@@ -40,6 +42,7 @@ func run():
 	for i in range(stage.terrain.size()):
 		if stage.terrain[i].visible: visible += 1
 		if stage.branches[i].visible: visible += 1
+		if stage.ledges[i].visible: visible += 1
 	check(stage.terrain_batch.points.size() == visible * 4, "Broken floor leaves no cached ghost")
 	p.ink = 2.0; p.ink_seed = 2147483600
 	await settle()

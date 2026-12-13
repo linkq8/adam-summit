@@ -81,6 +81,7 @@ func _init(assisted: bool = true, count: int = 2, chapter: int = 0, challenge: i
 	level = clampi(chapter, 0, Worlds.COUNT - 1)
 	world = level / 3
 	difficulty = (0 if assisted else 1) if challenge < 0 else clampi(challenge, 0, 2)
+	landing_half_width = [10.4, 7.0, 4.0][difficulty]
 	if not endless:
 		course_steps = ADVENTURE_STEPS
 	if endless:
@@ -89,6 +90,7 @@ func _init(assisted: bool = true, count: int = 2, chapter: int = 0, challenge: i
 	else:
 		_build_adventure_platforms()
 		_place_trails()
+	_fill_gaps(1, course_steps - (1 if endless else 0))
 	_index_platforms()
 	for i in range(player_count):
 		players.append({
@@ -101,7 +103,7 @@ func _init(assisted: bool = true, count: int = 2, chapter: int = 0, challenge: i
 			"invulnerable": 0.0, "attack_immunity": 0.0,
 			"rescues": 0, "squash": 0.0, "stun": 0.0, "trail": [],
 			"boots": 0.0, "crown": 0.0, "extra_stars": 0, "trail_taken": {},
-			"hold_branch": false, "hold": 0.0, "hold_platform": -1, "pending_jump_scale": 1.0, "pending_jump_target": -1, "pending_jump_target_x": CENTER,
+			"hold_branch": false, "hold_ledge": false, "hold": 0.0, "hold_platform": -1, "pending_jump_scale": 1.0, "pending_jump_target": -1, "pending_jump_target_x": CENTER,
 			"hold_kind": "", "pending_delay": 0.0, "pending_kind": "", "boost_jumps": 0,
 			"launch_target": -1, "launch_target_x": CENTER,
 			"ink": 0.0, "invisible": 0.0, "landing_flash": 0.0,
@@ -153,6 +155,90 @@ func _spread_row(row: Dictionary, rng: RandomNumberGenerator, fork: bool, reach:
 			best = score
 			row.x = x
 			if fork: row.branch_x = side
+
+# Keep the main and bypass routes intact. Fill the largest open patch at each
+# height with a smaller, unmarked landing. Look ahead to the next two rows so
+# the added landing also has an exit, including when a drop floor is gone.
+func _fill_gaps(first: int, end: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	var seed_offset := 1007 if endless else (821 if world == 3 else 1177)
+	for i in range(first, end):
+		var row := platforms[i]
+		rng.seed = seed_offset + (i + endless_base) * 7919 + level * 1543
+		var width := rng.randf_range(68, 88) - difficulty * 5
+		var above := platforms[i + 1]
+		var lift := rng.randf_range(8, minf(54, (row.y - above.y) * 0.55))
+		var y: float = row.y - lift
+		var best := -INF
+		var chosen := 0.0
+		for sample in range(14):
+			var x := 52.0 + (WIDTH - 104.0) * (sample + rng.randf()) / 14.0
+			if i <= 3 and endless_base == 0 and absf(x - CENTER) <= width * 0.5 + 16: continue
+			if not _connects(x, i - 1, -1) or not _connects(x, i + 1, 1): continue
+			var score := _clearance(i, x, y, width) + rng.randf_range(0, 28) + absf(x - CENTER) * 0.18
+			if score <= best: continue
+			score -= _column_cost(i, x, width)
+			if score > best:
+				best = score
+				chosen = x
+		if best > -INF:
+			row.ledge = {"x": chosen, "y": y, "w": width}
+
+	# Narrow ordinary landings only where another choice exists. Calculate
+	# spacing first, so the easy route and the original safety gaps survive.
+	if endless or difficulty == 0: return
+	for i in range(first, end):
+		var row := platforms[i]
+		if row.has("ledge") and not row.checkpoint and not row.mud and not row.moving and row.durability == 0 and not row.spring and not row.has("trail_kind"):
+			row.w -= 24.0 if difficulty == 1 else 30.0
+
+# Penalize overlapping catch zones within a jump above and below the new ledge.
+func _column_cost(i: int, x: float, w: float) -> float:
+	if endless: return 0
+	var cost := 0.0
+	for j in range(maxi(1, i - 3), mini(platforms.size(), i + 4)):
+		if i == j: continue
+		var other := platforms[j]
+		var gap: float = absf(other.x - x) - other.w * 0.5 - landing_half_width
+		if other.has("branch_x"): gap = minf(gap, absf(other.branch_x - x) - other.branch_w * 0.5 - landing_half_width)
+		if other.has("ledge"): gap = minf(gap, absf(other.ledge.x - x) - other.ledge.w * 0.5)
+		cost += clampf(1.0 - gap / (w * 0.5), 0.0, 2.0)
+	if cost > 3.0: return INF
+	return cost * 66
+
+func _connects(x: float, start: int, direction: int) -> bool:
+	for j in [start, start + direction]:
+		if j < 0 or j >= platforms.size(): continue
+		var row := platforms[j]
+		var reach := 169.0 if endless else 220.0
+		if row.durability == 0 and absf(row.x - x) <= reach + row.w * 0.35: return true
+		if row.get("branch_safe", false) and absf(row.branch_x - x) <= reach + row.branch_w * 0.35: return true
+		if endless: break
+	return false
+
+func _clearance(i: int, x: float, y: float, w: float) -> float:
+	var room := INF
+	for j in range(maxi(0, i - 2), mini(platforms.size(), i + 3)):
+		var row := platforms[j]
+		var dx := absf(row.x - x)
+		var dy := absf(row.y - y)
+		var margin: float = (row.w + w) * 0.5 + row.get("move_amplitude", 0)
+		if dx < margin + 30 and (j == i or dy < 54): return -INF
+		if j == i + 1 and dx < 84: return -INF
+		room = minf(room, dx + dy * 1.45 - margin)
+		if row.has("branch_x"):
+			dx = absf(row.branch_x - x)
+			dy = absf(row.branch_y - y)
+			margin = (row.branch_w + w) * 0.5
+			if dx < margin + 28 and (j == i or dy < 52): return -INF
+			if j == i + 1 and dx < 60: return -INF
+			room = minf(room, dx + dy * 1.45 - margin)
+		if row.has("ledge"):
+			dx = absf(row.ledge.x - x)
+			dy = absf(row.ledge.y - y)
+			if dx < 92 and dy < 95: return -INF
+			room = minf(room, dx + dy * 1.25 - w)
+	return room
 
 func _endless_platform(absolute_index: int, previous_y: float) -> Dictionary:
 	var plat := {"x": CENTER, "y": START_Y, "w": 400.0, "durability": 0, "moving": false, "checkpoint": false,
@@ -357,6 +443,8 @@ func _index_platforms() -> void:
 	for i in range(platforms.size()):
 		var plat: Dictionary = platforms[i]
 		row_depths[i] = -float(plat.y)
+		if plat.has("ledge"):
+			branch_margin = maxf(branch_margin, plat.y - plat.ledge.y)
 		if plat.has("branch_y"):
 			branch_margin = maxf(branch_margin, absf(plat.branch_y - plat.y))
 		# Only permanent springs need a guide. Item launches always compute
@@ -503,6 +591,8 @@ func _extend_endless() -> void:
 		platforms.pop_front()
 		p.platform_hits.pop_front()
 	endless_base += 16
+	# Only populate newly generated rows with a full look-ahead window.
+	_fill_gaps(course_steps - 17, course_steps - 1)
 	for key in ["highest", "landed", "checkpoint", "hold_platform", "launch_target", "pending_jump_target"]:
 		if int(p[key]) >= 0:
 			p[key] = maxi(0, int(p[key]) - 16)
@@ -524,9 +614,17 @@ func _hold_on_platform(index: int, dt: float, events: Array[Dictionary]) -> void
 	var platform_id: int = clampi(int(p.hold_platform), 0, course_steps)
 	p.hold = maxf(0.0, p.hold - dt)
 	var row := platforms[platform_id]
-	var x: float = row.branch_x if p.hold_branch else platform_x(platform_id)
-	var half: float = (row.branch_w if p.hold_branch else row.w) * 0.5
-	p.p.y = row.branch_y if p.hold_branch else row.y
+	var x := platform_x(platform_id)
+	var half: float = row.w * 0.5
+	p.p.y = row.y
+	if p.hold_ledge:
+		x = row.ledge.x
+		half = row.ledge.w * 0.5
+		p.p.y = row.ledge.y
+	elif p.hold_branch:
+		x = row.branch_x
+		half = row.branch_w * 0.5
+		p.p.y = row.branch_y
 	p.p.x = clampf(p.p.x, x - half, x + half)
 	p.v = Vector2.ZERO
 	if p.hold <= 0:
@@ -537,6 +635,7 @@ func _hold_on_platform(index: int, dt: float, events: Array[Dictionary]) -> void
 		p.pending_jump_target = -1
 		p.hold_platform = -1
 		p.hold_branch = false
+		p.hold_ledge = false
 		p.hold_kind = ""
 		p.squash = 1.0
 		events.append({"kind": "bounce", "player": index})
@@ -554,7 +653,8 @@ func _land_player(index: int, previous: Vector2, dt: float, events: Array[Dictio
 		# Broad phase: only compute horizontal contact and moving-platform math
 		# for surfaces crossed by this exact physics tick. Keep descending row
 		# order, continuous collision fractions, and drop-through behavior intact.
-		if not main_crossed and not branch_crossed: continue
+		var ledge_crossed: bool = plat.has("ledge") and previous.y <= plat.ledge.y + 0.01 and p.p.y >= plat.ledge.y
+		if not main_crossed and not branch_crossed and not ledge_crossed: continue
 		var main_fraction := clampf((plat.y - previous.y) / maxf(0.001, p.p.y - previous.y), 0, 1) if main_crossed else 2.0
 		var main_x := lerpf(previous.x, p.p.x, main_fraction) if main_crossed else -999.0
 		var platform_contact := platform_x(j, elapsed - dt + main_fraction * dt) if main_crossed else platform_x(j)
@@ -562,8 +662,14 @@ func _land_player(index: int, previous: Vector2, dt: float, events: Array[Dictio
 		var branch_fraction := clampf((branch_y - previous.y) / maxf(0.001, p.p.y - previous.y), 0, 1) if branch_crossed else 2.0
 		var branch_x := lerpf(previous.x, p.p.x, branch_fraction) if branch_crossed else -999.0
 		var on_branch: bool = not on_main and branch_crossed and branch_exists(index, j) and absf(branch_x - float(plat.branch_x)) <= float(plat.branch_w) * 0.5 + landing_half_width
-		if not on_main and not on_branch:
-			continue
+		var ledge_fraction := 0.0
+		var on_ledge := false
+		if ledge_crossed and not on_main and not on_branch:
+			ledge_fraction = clampf((plat.ledge.y - previous.y) / maxf(0.001, p.p.y - previous.y), 0, 1)
+			var foot_x := lerpf(previous.x, p.p.x, ledge_fraction)
+			# Narrow shortcuts require the feet to be over the painted surface.
+			on_ledge = absf(foot_x - plat.ledge.x) <= plat.ledge.w * 0.5
+		if not on_main and not on_branch and not on_ledge: continue
 		if on_main and bool(plat.get("drop_on_contact", false)):
 			p.platform_hits[j] += 1
 			events.append({"kind": "crumble", "player": index, "position": Vector2(platform_contact, plat.y), "width": plat.w})
@@ -572,6 +678,9 @@ func _land_player(index: int, previous: Vector2, dt: float, events: Array[Dictio
 			continue
 		var fraction: float = main_fraction if on_main else branch_fraction
 		var landing_y: float = plat.y if on_main else branch_y
+		if on_ledge:
+			fraction = ledge_fraction
+			landing_y = plat.ledge.y
 		if endless and j < int(p.highest):
 			_end_endless(events)
 			return
@@ -640,6 +749,7 @@ func _land_player(index: int, previous: Vector2, dt: float, events: Array[Dictio
 						landing_delay = delay
 		if landing_delay > 0:
 			p.hold_branch = on_branch
+			p.hold_ledge = on_ledge
 			p.hold = landing_delay
 			p.hold_platform = j
 			p.pending_jump_scale = jump_scale
@@ -888,6 +998,7 @@ func _resume_at(p: Dictionary, saved: int) -> void:
 	p.hold = 0.0
 	p.hold_platform = -1
 	p.hold_branch = false
+	p.hold_ledge = false
 	p.hold_kind = ""
 	p.launch_target = -1
 	p.launch_target_x = platform_x(saved)

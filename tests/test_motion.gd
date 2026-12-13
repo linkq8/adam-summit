@@ -105,7 +105,7 @@ func run() -> void:
 		p.p = Vector2(drop.branch_x, drop.branch_y - 12)
 		p.v = Vector2(0, 250)
 		p.invisible = 1.0
-		check(stage.predicted_landing(p) == Vector2.INF, "The marker never gives away an invisible player")
+		check(stage.predicted_landing(p) == Vector2.INF, "Hidden players skip landing anticipation")
 	await check_stage_rotation(game)
 	game.queue_free()
 	await process_frame

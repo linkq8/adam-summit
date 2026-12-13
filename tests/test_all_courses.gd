@@ -12,6 +12,7 @@ func touch(model, row: int, x: float, y: float):
 func _initialize():
 	check_legacy_layout()
 	check_picked_rows()
+	check_ledges()
 	var signatures := {}
 	for chapter in range(15):
 		for difficulty in range(3):
@@ -22,12 +23,14 @@ func _initialize():
 			var branches := 0; var drops := 0; var heights := {}; var positions := {}; var layout := []
 			for row in range(1, m.course_steps):
 				var plat: Dictionary = m.platforms[row]
-				layout.append([plat.x, plat.y, plat.get("branch_x", -1)])
+				layout.append([plat.x, plat.y, plat.get("branch_x", -1), plat.get("ledge", {})])
 				positions[snappedf(plat.x, 1)] = true
 				var rise: float = m.platforms[row - 1].y - plat.y
 				heights[rise] = true
 				check(rise >= 56 and rise <= 90, "Bounded varied rise")
-				check(plat.w >= 117 and plat.w <= 136, "Compact main platforms")
+				var narrow: bool = plat.has("ledge") and not plat.checkpoint and not plat.mud and not plat.moving and plat.durability == 0 and not plat.spring and not plat.has("trail_kind")
+				var reduction: float = [0.0, 24.0, 30.0][difficulty] if narrow else 0.0
+				check(plat.w >= 117 - reduction and plat.w <= 136 - reduction, "Only rows with extra choices get tighter landings")
 				if plat.has("branch_x"):
 					branches += 1
 					check(plat.branch_w >= 72 and plat.branch_w <= 88, "Narrow alternate platforms")
@@ -85,7 +88,7 @@ func _layout(m) -> Array:
 	var result := []
 	for row in range(1, m.course_steps):
 		var plat: Dictionary = m.platforms[row]
-		result.append([plat.x, plat.y, plat.get("branch_x", -1)])
+		result.append([plat.x, plat.y, plat.get("branch_x", -1), plat.get("ledge", {})])
 	return result
 
 # Test short windows, not just the extremes of a complete 120-row course.
@@ -98,20 +101,32 @@ func check_distribution(m) -> void:
 	var crowns := 0
 	var springs := 0
 	var last_large := -2
+	var added := 0
 	for i in range(1, m.course_steps):
 		var row: Dictionary = m.platforms[i]
 		var reach: float = row.w * 0.5 + row.get("move_amplitude", 0.0)
 		check(minf(row.x, Model.WIDTH - row.x) >= reach, "Moving floors stay in the arena")
-		for x in [row.x, row.get("branch_x", Model.CENTER)]:
+		if row.has("ledge"):
+			added += 1
+			var ledge: Dictionary = row.ledge
+			check(ledge.w >= 58 and ledge.w <= 88 and minf(ledge.x, Model.WIDTH - ledge.x) >= ledge.w * 0.5, "Small landing stays inside the arena")
+			check(ledge.y < row.y and ledge.y > m.platforms[i + 1].y, "Added platform sits between rows")
+			check(absf(ledge.x - row.x) >= reach + ledge.w * 0.5 + 29.99, "Moving floors stay clear of added landings")
+			if row.has("branch_x"):
+				check(absf(ledge.x - row.branch_x) >= (ledge.w + row.branch_w) * 0.5 + 27.99, "Bypasses keep a clear gap")
+		for x in [row.x, row.get("branch_x", Model.CENTER), row.get("ledge", {}).get("x", Model.CENTER)]:
 			if x < Model.WIDTH / 3: outer[0] += 1
 			if x > Model.WIDTH * 2 / 3: outer[1] += 1
-		if i >= 7:
+		if i >= 5:
 			var left := Model.WIDTH
 			var right := 0.0
-			for k in range(i - 6, i + 1):
+			for k in range(i - 4, i + 1):
 				var r: Dictionary = m.platforms[k]
 				left = minf(left, minf(r.x, r.get("branch_x", r.x)))
 				right = maxf(right, maxf(r.x, r.get("branch_x", r.x)))
+				if r.has("ledge"):
+					left = minf(left, r.ledge.x)
+					right = maxf(right, r.ledge.x)
 			span += right - left
 		var kind: int = row.get("trail_kind", Model.Trail.NONE)
 		boots += int(kind == Model.Trail.BOOTS)
@@ -127,10 +142,28 @@ func check_distribution(m) -> void:
 			check(not row.has("bonus_at") or (row.has("branch_x") and not row.get("star", false)), "One reward per fork")
 			last_reward = i
 			rewards += 1
-	check(span / (m.course_steps - 7) >= 385 and outer.min() >= 32, "Both edges get frequent landings")
+	check(added >= 34, "Course has enough small alternate landings: %d/%d has %d" % [m.level, m.difficulty, added])
+	check(span / (m.course_steps - 5) >= 420 and outer.min() >= 42, "Both edges get frequent landings")
 	check(rewards >= 30 and rewards <= 50, "Star pickups are sparse throughout the course")
 	check(boots == 2 and crowns == 1 and springs == 2, "Limit large assists in every chapter")
 	check(m.power_rows.size() == 3 and m.secret_rows.size() == 3 and m.box_rows.size() == 4, "All special pickups have a free row")
+
+func check_ledges() -> void:
+	for endless in [false, true]:
+		var m = Model.new(false, 1, 0, 1, endless)
+		var idx: int = m.platforms.find_custom(func(row): return row.has("ledge"))
+		check(idx > 0, "Both modes add precision landings")
+		if idx <= 0: continue
+		var ledge: Dictionary = m.platforms[idx].ledge
+		var p: Dictionary = m.players[0]
+		touch(m, idx, ledge.x + ledge.w * 0.5 + 1, ledge.y)
+		check(p.v.y > 0, "No bounce outside the painted width")
+		touch(m, idx, ledge.x, ledge.y)
+		check(p.landed == idx and is_equal_approx(p.p.y, ledge.y) and p.v.y < 0, "Small floor catches a descending jump")
+		p.pending_delay = 0.2
+		touch(m, idx, ledge.x, ledge.y)
+		m.step(Pace.STEP, Vector2.ZERO)
+		check(p.hold > 0 and p.p.is_equal_approx(Vector2(ledge.x, ledge.y)), "A delayed player stays on the actual landing")
 
 func check_legacy_layout() -> void:
 	var m = Model.new(false, 1, 0, 1)
