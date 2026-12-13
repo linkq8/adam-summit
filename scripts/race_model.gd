@@ -23,7 +23,6 @@ const BATTLE_SHIELD_DURATION := 6.0
 const ATTACK_GRACE := 2.0
 const FORK_STARTS := [9, 25, 37]
 const POWER_STEPS := [6, 22, 38]
-const SECRET_STEPS := [9, 25, 37]
 const BOX_STEPS := [11, 23, 35, 43]
 const STEERING_GATES := [1, 13, 19, 29, 45]
 const FIRST_STAGE_FRAGILE := [6, 12, 18, 28, 34, 42, 47]
@@ -36,7 +35,7 @@ const BOOT_TIME := 4.0
 const CROWN_TIME := 6.0
 const BOOT_SPEED := SPEED * 1.25
 const ADVENTURE_POWERS := [12, 58, 96]
-const ADVENTURE_SECRETS := [22, 62, 103]
+const ASSIST_ROWS := [22, 62, 103]
 const ADVENTURE_BOXES := [19, 43, 73, 105]
 const ITEM_SHIELD := 0
 const ITEM_INK := 1
@@ -46,7 +45,14 @@ const ITEM_INVISIBLE := 4
 
 var platforms: Array[Dictionary] = []
 var power_rows: Array[int] = []
-var secret_rows: Array[int] = []
+enum Lift { FEATHER, ROCKET, BUBBLE }
+enum Surface { PLAIN, ICE, WIND, PHASE }
+const FEATHER_TIME := 4.0
+const TIMERS := ["invulnerable", "shield", "magnet", "stun", "ink", "invisible", "attack_immunity", "landing_flash", "boots", "crown", "feather", "ice", "wind"]
+var item_rng := RandomNumberGenerator.new()
+var grace_seconds := 10.0
+var first_arrival := -1.0
+var assist_rows: Array[int] = []
 var box_rows: Array[int] = []
 # All main rows are sorted by increasing altitude. Side ledges may differ
 # in height, so include their maximum offset on either side of a query.
@@ -107,7 +113,9 @@ func _init(assisted: bool = true, count: int = 2, chapter: int = 0, challenge: i
 			"hold_kind": "", "pending_delay": 0.0, "pending_kind": "", "boost_jumps": 0,
 			"launch_target": -1, "launch_target_x": CENTER,
 			"ink": 0.0, "invisible": 0.0, "landing_flash": 0.0,
-			"ink_seed": 0, "inventory": -1
+			"ink_seed": 0, "inventory": -1, "last_target": -1, "last_item": -1, "repeat": 0,
+			"assists": {}, "feather": 0.0, "ice": 0.0, "wind": 0.0, "gust": 0.0,
+			"ride": -1, "ride_id": -1, "ride_time": 0.0, "ride_start": Vector2.ZERO, "ride_end": Vector2.ZERO
 		})
 		players[i].platform_hits.resize(platforms.size())
 		players[i].platform_hits.fill(0)
@@ -309,7 +317,7 @@ func _place_trails() -> void:
 	# Space all the large icons away from hazards and other pickups. Reserve
 	# box positions for every racer so changing mode never changes the layout.
 	_place_pickups("power_id", ADVENTURE_POWERS, power_rows, available, occupied)
-	_place_pickups("secret_id", ADVENTURE_SECRETS, secret_rows, available, occupied)
+	_place_pickups("assist_id", ASSIST_ROWS, assist_rows, available, occupied)
 	_place_pickups("box_id", ADVENTURE_BOXES, box_rows, available, occupied)
 
 func _place_pickups(key: String, targets: Array, rows: Array[int], available: Array[int], occupied: Array[int]) -> void:
@@ -438,6 +446,7 @@ func _build_adventure_platforms() -> void:
 func _index_platforms() -> void:
 	if not endless:
 		_place_rewards()
+		_place_surfaces()
 	row_depths.resize(platforms.size())
 	branch_margin = 0.0
 	for i in range(platforms.size()):
@@ -461,7 +470,7 @@ func _place_rewards() -> void:
 		var row := platforms[i]
 		if row.get("trail_kind", Trail.NONE) == Trail.CROWN: crown = i
 		if row.checkpoint or row.spring or row.mud or row.sticky or row.enemy or row.orb or row.moving or row.has("trail_kind") or row.durability > 0: continue
-		if row.has("power_id") or row.has("box_id") or row.has("secret_id"): continue
+		if row.has("power_id") or row.has("box_id") or row.has("assist_id"): continue
 		var above := platforms[i + 1]
 		var half: float = above.w * 0.5 + above.get("move_amplitude", 0.0) + 18.0
 		if row.y - 34 - above.y >= 28 or absf(row.x - above.x) >= half:
@@ -553,6 +562,12 @@ func platform_x(i: int, at_time: float = -1.0) -> float:
 func enemy_x(i: int) -> float:
 	return platform_x(i) + sin(elapsed * 1.6 + i) * 46.0
 
+static func steering_acceleration(p: Dictionary, direction: float) -> float:
+	var accel := 3100.0 if p.boots > 0 else (2850.0 if direction * p.v.x < 0 else 2100.0)
+	if p.ice > 0: accel *= 0.58
+	if p.feather > 0: accel *= 1.75
+	return accel
+
 func step(dt: float, directions) -> Array[Dictionary]:
 	var events: Array[Dictionary] = []
 	if endless and ended:
@@ -568,13 +583,19 @@ func step(dt: float, directions) -> Array[Dictionary]:
 		var direction := clampf(float(directions[index]), -1, 1)
 		if absf(direction) > 0.1:
 			p.face = signf(direction)
+		if p.ride >= 0:
+			_ride(index, dt, events)
+			_update_camera_or_rescue(index, dt, events)
+			continue
 		if p.hold > 0:
 			_hold_on_platform(index, dt, events)
 			_update_camera_or_rescue(index, dt, events)
 			continue
 		if p.stun <= 0:
 			var fast: bool = p.boots > 0
-			p.v.x = move_toward(p.v.x, direction * (BOOT_SPEED if fast else SPEED), dt * (3100 if fast else 2100))
+			var accel := steering_acceleration(p, direction)
+			var drift: float = p.gust * p.wind
+			p.v.x = move_toward(p.v.x, direction * (BOOT_SPEED if fast else SPEED) + drift, dt * accel)
 		var previous: Vector2 = p.p
 		p.v.y += gravity * dt
 		p.p += p.v * dt
@@ -583,7 +604,7 @@ func step(dt: float, directions) -> Array[Dictionary]:
 			endless_score = maxi(endless_score, roundi(START_Y - p.p.y))
 		if p.v.y >= 0:
 			_land_player(index, previous, dt, events)
-		if not ended: _collect_stage_objects(index, events)
+		if not ended and p.finish < 0: _collect_stage_objects(index, events)
 		_update_camera_or_rescue(index, dt, events)
 	return events
 
@@ -613,8 +634,9 @@ func _extend_endless() -> void:
 	_index_platforms()
 
 func _tick_effects(p: Dictionary, dt: float) -> void:
-	for key in ["invulnerable", "shield", "magnet", "stun", "ink", "invisible", "attack_immunity", "landing_flash", "boots", "crown"]:
-		p[key] = maxf(0.0, float(p[key]) - dt)
+	for key in TIMERS:
+		var left: float = p[key]
+		if left > 0: p[key] = maxf(0.0, left - dt)
 	p.squash = maxf(0.0, p.squash - dt * 6.0)
 
 func _hold_on_platform(index: int, dt: float, events: Array[Dictionary]) -> void:
@@ -676,7 +698,7 @@ func _land_player(index: int, previous: Vector2, dt: float, events: Array[Dictio
 			ledge_fraction = clampf((plat.ledge.y - previous.y) / maxf(0.001, p.p.y - previous.y), 0, 1)
 			var foot_x := lerpf(previous.x, p.p.x, ledge_fraction)
 			# Narrow shortcuts require the feet to be over the painted surface.
-			on_ledge = absf(foot_x - plat.ledge.x) <= plat.ledge.w * 0.5
+			on_ledge = absf(foot_x - plat.ledge.x) <= plat.ledge.w * 0.5 and ledge_active(j, elapsed)
 		if not on_main and not on_branch and not on_ledge: continue
 		if on_main and bool(plat.get("drop_on_contact", false)):
 			p.platform_hits[j] += 1
@@ -693,6 +715,11 @@ func _land_player(index: int, previous: Vector2, dt: float, events: Array[Dictio
 			_end_endless(events)
 			return
 		p.p.y = landing_y
+		var surface: int = plat.ledge.get("surface", 0) if on_ledge else 0
+		if surface == Surface.ICE: p.ice = 0.42
+		if surface == Surface.WIND:
+			p.gust = 185.0 if plat.ledge.x < CENTER else -185.0
+			p.wind = 0.52
 		p.launch_target = -1
 		if p.invisible > 0:
 			p.landing_flash = 0.14
@@ -706,6 +733,13 @@ func _land_player(index: int, previous: Vector2, dt: float, events: Array[Dictio
 		p.squash = 1.0
 		p.landed = j
 		p.highest = maxi(p.highest, j)
+		if surprise_mode and progress(index) >= 0.95:
+			if p.inventory in [ITEM_INK, ITEM_STICKY, ITEM_INVISIBLE]: p.inventory = ITEM_SHIELD
+			p.ink = 0.0
+			p.invisible = 0.0
+			if p.pending_kind == "sticky":
+				p.pending_kind = ""
+				p.pending_delay = 0.0
 		if on_main and plat.checkpoint and j > p.checkpoint:
 			p.checkpoint = j
 			if cooperative:
@@ -715,6 +749,7 @@ func _land_player(index: int, previous: Vector2, dt: float, events: Array[Dictio
 			events.append({"kind": "checkpoint", "player": index})
 		if j == course_steps and not endless:
 			p.finish = elapsed - dt + fraction * dt
+			if first_arrival < 0 or p.finish < first_arrival: first_arrival = p.finish
 			p.v = Vector2.ZERO
 			events.append({"kind": "finish", "player": index})
 			return
@@ -770,7 +805,7 @@ func _land_player(index: int, previous: Vector2, dt: float, events: Array[Dictio
 			p.v.y = -jump_speed * jump_scale
 			p.launch_target = jump_target
 			p.launch_target_x = jump_target_x
-			events.append({"kind": "spring" if spring_launch else "bounce", "player": index, "target": jump_target})
+			events.append({"kind": "spring" if spring_launch else "bounce", "player": index, "target": jump_target, "surface": surface, "wood": on_branch or on_ledge})
 		if endless:
 			endless_score = maxi(endless_score, roundi(START_Y - minf(landing_y, p.p.y)))
 		return
@@ -778,7 +813,7 @@ func _land_player(index: int, previous: Vector2, dt: float, events: Array[Dictio
 func _collect_stage_objects(index: int, events: Array[Dictionary]) -> void:
 	var p: Dictionary = players[index]
 	# Query the actual airborne body, not the row of its last bounce. The
-	# lower bound includes secret flowers and the highest raised side route.
+	# lower bound includes assists and the highest raised side route.
 	var body: Vector2 = p.p - Vector2(0, 36)
 	var magnet: bool = p.magnet > 0
 	var first := maxi(1, row_depths.bsearch(-p.p.y - (maxf(164, 115 + branch_margin) if magnet else 110)))
@@ -822,11 +857,15 @@ func _collect_stage_objects(index: int, events: Array[Dictionary]) -> void:
 					for friend in range(player_count): grant_power(friend, power)
 				else: grant_power(index, power)
 				events.append({"kind": "power", "player": index, "position": pickup})
-		if plat.has("secret_id") and not p.secrets.has(plat.secret_id):
-			var pos := secret_position(plat.secret_id)
-			if body.distance_squared_to(pos) < 40 * 40:
-				p.secrets[plat.secret_id] = true
-				events.append({"kind": "secret", "player": index, "position": pos})
+		if plat.has("assist_id") and not p.assists.has(plat.assist_id) and p.hold <= 0:
+			var id: int = plat.assist_id
+			var at := _pickup_position(j)
+			if body.distance_squared_to(at) < 37 * 37:
+				p.assists[id] = true
+				p.ride_id = id
+				grant_lift(index, j, lift_kind(id))
+				events.append({"kind": "power", "player": index, "position": at})
+				if p.ride >= 0: return
 		if surprise_mode and p.inventory < 0 and plat.has("box_id") and not p.boxes_taken.has(plat.box_id):
 			var box_id: int = plat.box_id
 			var pickup := box_position(box_id)
@@ -894,15 +933,10 @@ func grant_power(index: int, power: int) -> void:
 		2: players[index].bubble = true
 
 func complete() -> bool:
-	if cooperative:
-		for p in players:
-			if p.finish < 0:
-				return false
-		return true
 	for p in players:
-		if p.finish >= 0:
-			return true
-	return false
+		if p.finish < 0:
+			return not cooperative and first_arrival >= 0 and elapsed >= first_arrival + grace_seconds
+	return true
 
 func bump(p: Dictionary) -> bool:
 	if p.shield > 0:
@@ -921,13 +955,16 @@ func use_item(index: int) -> Array[Dictionary]:
 		return events
 	var p: Dictionary = players[index]
 	var item := int(p.inventory)
-	if item < 0:
+	if item < 0 or p.finish >= 0:
 		return events
+	if progress(index) >= 0.95 and item in [ITEM_INK, ITEM_STICKY, ITEM_INVISIBLE]:
+		item = ITEM_SHIELD
 	if item in [ITEM_INK, ITEM_STICKY, ITEM_INVISIBLE]:
 		var target := _attack_target(index)
 		if target < 0:
 			return events
 		p.inventory = -1
+		p.last_target = target
 		var target_player: Dictionary = players[target]
 		if target_player.shield > 0:
 			target_player.shield = 0.0
@@ -957,30 +994,32 @@ func use_item(index: int) -> Array[Dictionary]:
 	return events
 
 func _attack_target(source: int) -> int:
-	var source_progress := progress(source)
-	var ahead := -1
-	var ahead_distance := 99.0
-	var fallback := -1
-	var fallback_distance := 99.0
+	var best := -1
+	var cost := INF
 	for i in range(player_count):
-		if i == source or players[i].finish >= 0 or players[i].attack_immunity > 0:
-			continue
-		var delta := progress(i) - source_progress
-		if delta > 0 and delta < ahead_distance:
-			ahead = i
-			ahead_distance = delta
-		elif absf(delta) < fallback_distance:
-			fallback = i
-			fallback_distance = absf(delta)
-	return ahead if ahead >= 0 else fallback
+		if i == source or players[i].finish >= 0 or players[i].attack_immunity > 0 or progress(i) >= 0.95: continue
+		if player_count > 2 and players[source].last_target == i: continue
+		var delta := progress(i) - progress(source)
+		var score := absf(delta) + (0.0 if delta > 0 else 1.0)
+		if score < cost:
+			best = i
+			cost = score
+	return best
 
-func _choose_item(index: int, box_id: int) -> int:
-	var ahead_count := 0
+func _choose_item(index: int, _box_id: int) -> int:
+	var p := players[index]
+	var ahead := 0
 	for i in range(player_count):
-		if i != index and progress(i) > progress(index):
-			ahead_count += 1
-	var pool := [ITEM_SPRING, ITEM_SHIELD, ITEM_SPRING, ITEM_INK, ITEM_STICKY, ITEM_INVISIBLE] if ahead_count >= maxi(1, player_count / 2) else [ITEM_SHIELD, ITEM_STICKY, ITEM_INK, ITEM_INVISIBLE]
-	return pool[(box_id * 7 + index * 11 + level * 5) % pool.size()]
+		if progress(i) > progress(index): ahead += 1
+	var pool := [ITEM_SHIELD, ITEM_INK, ITEM_STICKY, ITEM_INVISIBLE]
+	for rank in range(ahead):
+		pool.append_array([ITEM_SPRING, ITEM_SPRING, ITEM_SHIELD])
+	if p.repeat >= 2:
+		while pool.has(p.last_item): pool.erase(p.last_item)
+	var item: int = pool[item_rng.randi_range(0, pool.size() - 1)]
+	p.repeat = p.repeat + 1 if item == p.last_item else 1
+	p.last_item = item
+	return item
 
 static func item_name(item: int) -> String:
 	return ["درع", "حبر", "لاصق", "زنبرك ×٢", "اختفاء"][item] if item >= 0 and item <= ITEM_INVISIBLE else ""
@@ -999,6 +1038,7 @@ func _resume_at(p: Dictionary, saved: int) -> void:
 		p.platform_hits[i] = 0
 	p.highest = saved
 	p.landed = saved
+	p.ride = -1
 	p.p = Vector2(platform_x(saved), platforms[saved].y - 3)
 	p.v = Vector2(0, -jump_speed)
 	p.camera = minf(0, p.p.y - 345)
@@ -1026,11 +1066,87 @@ func autopilot(index: int) -> float:
 	var target_x: float = float(p.launch_target_x) if target == int(p.launch_target) else platform_x(target, elapsed + 0.2)
 	if bool(platforms[target].get("drop_on_contact", false)) and branch_exists(index, target):
 		target_x = float(platforms[target].branch_x)
+	# A precision shortcut can land across the lane from the next main
+	# floor. Use a reachable exit instead of steering past it into a fall.
+	if p.launch_target < 0 and target > p.landed and absf(target_x - p.p.x) > 238:
+		for j in range(target, mini(target + 3, course_steps + 1)):
+			var r := platforms[j]
+			var options := []
+			if r.durability == 0: options.append(r.x)
+			if r.get("branch_safe", false): options.append(r.branch_x)
+			if r.has("ledge") and not r.ledge.has("surface"): options.append(r.ledge.x)
+			for x in options:
+				if absf(x - p.p.x) <= 213:
+					return clampf((x - p.p.x) / 35.0, -1.0, 1.0)
 	var dx: float = target_x - p.p.x
 	return clampf(dx / 35.0, -1.0, 1.0)
 
-func secret_position(id: int) -> Vector2:
-	return _pickup_position(SECRET_STEPS[id] if endless else secret_rows[id])
+# Extras occupy precision ledges only. Never alter the permanent route,
+# a mud bypass, a checkpoint, or the exit from a collapsing platform.
+func _place_surfaces() -> void:
+	if world == 0: return
+	var choices := [[Surface.WIND], [Surface.ICE], [Surface.PHASE, Surface.WIND], [Surface.PHASE, Surface.ICE, Surface.WIND]]
+	var kinds: Array = choices[world - 1]
+	var next := 14
+	var count := 0
+	for i in range(14, course_steps - 7):
+		var row := platforms[i]
+		if i < next or not row.has("ledge") or row.moving or row.checkpoint or row.mud or row.sticky or row.durability or row.enemy or row.orb or row.spring: continue
+		if row.has("trail_kind") or row.has("power_id") or row.has("box_id") or row.has("assist_id") or row.has("bonus_at") or row.get("star", false): continue
+		row.ledge.surface = kinds[(count + level) % kinds.size()]
+		count += 1
+		next = i + (21 if easy else 14)
+		if count >= 3 + level % 3: break
+
+func phase_left(i: int, time: float) -> float:
+	return 2.5 - fposmod(time + i * 0.37, 3.6)
+
+func ledge_active(i: int, time: float) -> bool:
+	return platforms[i].ledge.get("surface", 0) != Surface.PHASE or phase_left(i, time) > 0
+
+func lift_kind(id: int) -> int:
+	if world == 0: return Lift.FEATHER
+	if world == 1: return Lift.BUBBLE if id == 1 else Lift.FEATHER
+	return (level + id) % 3
+
+func grant_lift(index: int, row: int, kind: int) -> void:
+	var p := players[index]
+	if kind != Lift.FEATHER:
+		var distance := 5 if kind == Lift.ROCKET else 3
+		for i in range(row + distance, mini(row + distance + 6, course_steps)):
+			var r := platforms[i]
+			var side: bool = bool(r.get("branch_safe", false)) and not r.enemy and not r.orb
+			if r.has("trail_kind") and r.trail_kind in [Trail.PUFF, Trail.STORM]: continue
+			var precision: bool = r.has("ledge") and not r.ledge.has("surface") and not r.enemy and not r.orb
+			if kind == Lift.BUBBLE and not side and not precision: continue
+			if not side and not precision and (r.durability or r.moving or r.mud or r.sticky or r.orb or r.enemy or r.has("trail_kind")): continue
+			p.ride = kind
+			p.ride_time = 0.0
+			p.ride_start = p.p
+			if side: p.ride_end = Vector2(r.branch_x, r.branch_y)
+			elif precision: p.ride_end = Vector2(r.ledge.x, r.ledge.y)
+			else: p.ride_end = Vector2(r.x, r.y)
+			p.launch_target = i
+			p.launch_target_x = p.ride_end.x
+			p.v = Vector2.ZERO
+			return
+	p.feather = FEATHER_TIME
+
+func _ride(index: int, dt: float, events: Array[Dictionary]) -> void:
+	var p := players[index]
+	p.ride_time += dt
+	var duration := 1.0 if p.ride == Lift.ROCKET else 0.78
+	var t := minf(1.0, p.ride_time / duration)
+	var before: Vector2 = p.p
+	p.p = p.ride_start.lerp(p.ride_end, smoothstep(0, 1, t)) - Vector2(0, sin(PI * t) * 60)
+	p.v = (p.p - before) / dt
+	if t >= 1.0:
+		p.p = p.ride_end
+		p.ride = -1
+		var approach: Vector2 = p.p - Vector2(0, 0.5)
+		# Ledge heights are doubles, whereas the interpolated transform is float32.
+		p.p.y += 0.5
+		_land_player(index, approach, dt, events)
 
 func snapshot() -> Dictionary:
 	var data := {"version": 12, "course_steps": course_steps, "level": level, "difficulty": difficulty, "elapsed": elapsed, "players": []}
@@ -1043,7 +1159,10 @@ func snapshot() -> Dictionary:
 			"platform_hits": p.platform_hits.duplicate(), "branch_hits": p.branch_hits.keys(),
 			"branch_collected": p.branch_collected.keys(), "powers_taken": p.powers_taken.keys(),
 			"boots": p.boots, "crown": p.crown, "extra_stars": p.extra_stars, "trail_taken": p.trail_taken.keys(),
-			"shield": p.shield, "magnet": p.magnet, "bubble": p.bubble
+			"shield": p.shield, "magnet": p.magnet, "bubble": p.bubble,
+			"assists": p.assists.keys(), "feather": p.feather, "ice": p.ice, "wind": p.wind, "gust": p.gust,
+			"ride_target": p.launch_target if p.ride >= 0 else -1, "ride_id": p.ride_id,
+			"ride_time": p.ride_time, "ride_x": p.ride_start.x, "ride_y": p.ride_start.y
 		})
 	return data
 
@@ -1094,6 +1213,20 @@ static func restore(data: Dictionary):
 	p.shield = clampf(float(src.get("shield", 0)), 0, 12)
 	p.magnet = clampf(float(src.get("magnet", 0)), 0, 8)
 	p.bubble = bool(src.get("bubble", false))
+	for id in src.get("assists", []): p.assists[int(id)] = true
+	p.feather = clampf(float(src.get("feather", 0)), 0, FEATHER_TIME)
+	p.ice = clampf(float(src.get("ice", 0)), 0, 0.42)
+	p.wind = clampf(float(src.get("wind", 0)), 0, 0.52)
+	p.gust = clampf(float(src.get("gust", 0)), -185, 185)
+	var ride_target := int(src.get("ride_target", -1))
+	if ride_target > 0 and ride_target < restored.course_steps:
+		var lift_id := int(src.get("ride_id", -1))
+		if lift_id >= 0 and lift_id < restored.assist_rows.size():
+			var from: int = restored.assist_rows[lift_id]
+			p.ride_id = lift_id
+			restored.grant_lift(0, from, restored.lift_kind(lift_id))
+			p.ride_time = clampf(float(src.get("ride_time", 0)), 0, 1)
+			p.ride_start = Vector2(float(src.get("ride_x", p.p.x)), float(src.get("ride_y", p.p.y)))
 	if version < 12:
 		# Re-anchor old airborne runs to a safe floor. Preserve banked rewards
 		# even when a side route is no longer on the same row.

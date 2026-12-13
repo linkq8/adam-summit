@@ -75,6 +75,16 @@ static func _set_pack(sprite: Sprite2D, pack: int, preview: bool) -> void:
 		sprite.material.set_shader_parameter("wardrobe_preview", preview)
 	sprite.material.set_shader_parameter("pack_palette", pack)
 
+# A small, velocity-driven secondary motion is confined to the back of
+# the jacket and shoulder straps. Leave the face and boot pivot untouched.
+func pack_motion(velocity: Vector2, impact: float, reduced: bool) -> void:
+	if material == null:
+		if reduced: return
+		material = ShaderMaterial.new()
+		material.shader = CHARACTER_SHADER
+	var lag := clampf(velocity.y / 1200.0, -1.0, 1.0) - 0.6 * impact
+	material.set_shader_parameter("fabric_lag", 0.0 if reduced else lag)
+
 func face(direction: float, height: float) -> void:
 	# Reflect around the collision point instead of the texture midpoint.
 	var size := height / HEIGHT

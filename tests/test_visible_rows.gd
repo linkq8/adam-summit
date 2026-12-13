@@ -26,14 +26,15 @@ func run():
 			p.camera = p.p.y - 345.19
 			game.model.elapsed += 0.153
 			stage._process(1.0 / 60)
-			var camera: float = stage.camera_for(p, game.visual_position(0), game.visual_camera(0))
+			var camera: float = stage.render_camera
+			check(camera >= game.visual_position(0).y + minf(280.0 if game.model.endless else 400.0, stage.view_height - 135.0) - stage.view_height - 0.01, "Smoothing keeps the reachable floor visible")
 			for j in range(stage.terrain.size()):
 				if j >= game.model.platforms.size():
 					check(not stage.terrain[j].visible and not stage.branches[j].visible and not stage.ledges[j].visible, "Old chapter pool stays hidden")
 					continue
 				var plat: Dictionary = game.model.platforms[j]
 				var y: float = float(plat.y) - camera
-				var show_ledge: bool = plat.has("ledge") and plat.ledge.y - camera > -90 and plat.ledge.y - camera < stage.view_height + 90
+				var show_ledge: bool = plat.has("ledge") and game.model.ledge_active(j,game.model.elapsed) and plat.ledge.y - camera > -90 and plat.ledge.y - camera < stage.view_height + 90
 				check(stage.ledges[j].visible == show_ledge, "Ledge visibility matches full scan: %d/%d" % [level,j])
 				var by: float = float(plat.get("branch_y", plat.y)) - camera
 				check(stage.terrain[j].visible == (y > -90 and y < stage.view_height + 90 and game.model.platform_exists(0,j)), "Main floor visibility matches full scan: %d/%d" % [level,j])

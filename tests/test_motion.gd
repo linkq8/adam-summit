@@ -48,7 +48,7 @@ func run() -> void:
 				check(child.size.x <= 48 and child.size.y <= 48, "Counters cannot grow to texture size")
 				check(not child.get_rect().intersects(pause_button.get_rect()), "Pause control has a clear hit area")
 				icons += 1
-		check(icons == (12 if game.tv else 2), "Each pane owns the correct HUD icons")
+		check(icons == (8 if game.tv else 1), "Each pane owns the correct HUD icons")
 		var stage = game.stages[0]
 		stage.set_process(false)
 		stage._process(0)

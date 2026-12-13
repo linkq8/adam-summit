@@ -5,6 +5,7 @@ render_mode unshaded;
 // in the distance without blurring any gameplay artwork or touching menus.
 uniform float detail_lod;
 uniform float haze;
+uniform float drift = 0.0;
 varying vec3 sky;
 void vertex() {
 	sky = COLOR.rgb;
@@ -14,7 +15,7 @@ void fragment() {
 	if (TEXTURE_PIXEL_SIZE.x > 0.1) {
 		COLOR = vec4(sky, 1.0);
 	} else {
-		vec3 scene = textureLod(TEXTURE, UV, detail_lod).rgb;
+		vec3 scene = textureLod(TEXTURE, vec2(UV.x, mix(0.5, UV.y, 0.96) + (0.5 - drift) * 0.028), detail_lod).rgb;
 		float mist = haze + 0.39 * smoothstep(0.38, 0.90, SCREEN_UV.y);
 		COLOR = vec4(mix(scene, sky, mist), 1.0);
 	}

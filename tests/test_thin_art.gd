@@ -44,7 +44,9 @@ func run():
 				var bid: int = Art.platform_id(game.model.world,2 if plat.get("branch_fragile",false) else 1)
 				var lip: float = branch.position.y + stage.terrain_canvas.position.y + stage.render_camera + float(Art.LANDING_LIPS[bid]) * branch.scale.y
 				check(absf(lip - float(plat.get("branch_y",plat.y))) < 0.01, "Alternate painted lip coincides with collision %d/%d: %f vs %f" % [level,row,lip,float(plat.get("branch_y",plat.y))])
-			if plat.has("ledge"):
+			if plat.has("ledge") and not game.model.ledge_active(row,game.model.elapsed):
+				check(not stage.ledges[row].visible, "Vanished side ledge has no solid artwork")
+			elif plat.has("ledge"):
 				var ledge = stage.ledges[row]
 				var lid: int = Art.platform_id(game.model.world, 1)
 				var top: float = ledge.position.y + float(Art.LANDING_LIPS[lid]) * ledge.scale.y

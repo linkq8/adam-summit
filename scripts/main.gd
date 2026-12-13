@@ -93,7 +93,12 @@ var views: Array = []
 var stages: Array = []
 const RACER_COLORS := [Color("1473b8"), Color("bb3637"), Color("137150"), Color("8243af")]
 var star_labels: Array[Label] = []
-var secret_labels: Array[Label] = []
+var cup := preload("res://scripts/world_cup.gd").new()
+var personal_best := false
+var race_seconds := 0.0
+var record_seconds := 0.0
+var modal_motion: Tween
+var drift_step := -1
 var height_labels: Array = []
 var item_labels: Array = []
 var item_icons: Array = []
@@ -225,6 +230,13 @@ func multiplayer_rendering() -> bool:
 	return tv and player_count > 1 and state in ["countdown", "racing", "paused", "finish"]
 
 func apply_render_quality() -> void:
+	# With a 60 Hz display handling presentation, a second 60 Hz timer can
+	# miss the next refresh. Retain the cap for faster or unknown panels.
+	var refresh := DisplayServer.screen_get_refresh_rate() if tv and DisplayServer.get_name() != "headless" else -1.0
+	var synced := tv and refresh >= 59.0 and refresh <= 60.5 and DisplayServer.window_get_vsync_mode() == DisplayServer.VSYNC_ENABLED
+	# Leave timing headroom on high refresh TV/desktop previews. Simulation
+	# continues at the same fixed 60 Hz regardless of presentation rate.
+	Engine.max_fps = 0 if synced else (72 if tv and refresh >= 90 and multiplayer_rendering() else 60)
 	var multiplayer := multiplayer_rendering()
 	var fixed := tv and (multiplayer or not tv_native_resolution)
 	get_window().content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT if fixed else Window.CONTENT_SCALE_MODE_CANVAS_ITEMS
@@ -243,7 +255,10 @@ func update_render_budget(dt: float) -> void:
 
 func advance_adventure() -> void:
 	if state != "finish": return
-	level = (level + 1) % Worlds.COUNT
+	if cup_active() and cup.rounds < 3:
+		level = model.world * 3 + (level + 1) % 3
+	else:
+		level = ((model.world + 1) * 3) % Worlds.COUNT if cup_active() else (level + 1) % Worlds.COUNT
 	start_race()
 
 func schedule_layout() -> void:
@@ -418,10 +433,15 @@ func mini_link(text: String, icon: int, r: Rect2, go: Callable) -> Button:
 	return b
 
 func page(next: String) -> void:
+	var changing := state != next
 	state = next
 	clear_modal()
 	hud.hide()
 	for view in views: view.hide()
+	if changing and not low_detail:
+		modal.modulate.a = 0.55
+		modal_motion = modal.create_tween()
+		modal_motion.tween_property(modal, "modulate:a", 1.0, 0.14)
 
 func heading(title: String, go: Callable, r: Rect2) -> Button:
 	var back := mini_link("رجوع", 8, Rect2(r.end.x - 117, r.position.y, 117, 64), go)
@@ -455,6 +475,8 @@ func page_area() -> Rect2:
 	return menu_rect
 
 func clear_modal() -> void:
+	if modal_motion and modal_motion.is_valid(): modal_motion.kill()
+	modal.modulate.a = 1.0
 	queue_redraw()
 	if state in ["racing", "countdown", "paused", "finish"]:
 		world_art = null
@@ -698,7 +720,9 @@ func preview_team(center: Vector2, height: float, count: int, outfit: int, pack:
 	Summit.ledge(modal, center, width)
 	for i in range(count):
 		var at := center + Vector2((i - (count - 1) * 0.5) * gap, -height / 2)
-		portrait(modal, player_outfits[i] if count > 1 else outfit, at, height, 0, player_packs[i] if count > 1 else pack)
+		var sprite := Wardrobe.outfit_preview(player_outfits[i] if count > 1 else outfit, player_packs[i] if count > 1 else pack, height)
+		sprite.position = at + Vector2(0, height / 2)
+		modal.add_child(sprite)
 
 func show_play_setup() -> void:
 	if not tv:
@@ -743,7 +767,7 @@ func show_play_modes() -> void:
 	var r := page_area()
 	heading("طريقة اللعب", return_to_play_menu, r)
 	var names := ["مغامرة المراحل", "صعود لا نهائي"] if player_count == 1 else ["سباق القمّة", "تعاون", "سباق المفاجآت"]
-	var descriptions := ["خمسة عوالم، في كلّ منها ثلاث مراحل", "سقوط واحد ينهي المحاولة"] if player_count == 1 else ["يفوز أوّل من يصل إلى القمّة", "اصعدوا إلى القمّة معًا", "افتحوا الصناديق واستخدموا الأدوات"]
+	var descriptions := ["خمسة عوالم، في كلّ منها ثلاث مراحل", "سقوط واحد ينهي المحاولة"] if player_count == 1 else ["بطولة من ثلاث مراحل بالنقاط", "اصعدوا إلى القمّة معًا", "بطولة مع صناديق وأدوات"]
 	var selected := (1 if solo_endless_selected else 0) if player_count == 1 else (2 if surprise_mode else 1 if cooperative else 0)
 	var x := r.position.x + 5
 	var w := 521.0 if tv else r.size.x - 10
@@ -836,10 +860,11 @@ func show_tutorial(for_start: bool = false) -> void:
 	Summit.icon(modal, 8, feet + Vector2(-width * 0.55, -height * 0.45), 48, Summit.MINT).flip_h = true
 	menu_text(modal, "كيف ألعب؟", Rect2(x, r.position.y + (38 if tv else 3), w, 73), 48)
 	var line := "حرّك العصا أو أسهم الريموت" if tv else ("أمِل الهاتف أو اسحب بإصبعك" if tilt_enabled else "اسحب بإصبعك يمينًا ويسارًا")
-	var hint := "اجمع النجوم وابحث عن الزهور"
+	var hint := "اجمع النجوم وجرّب المسارات الجانبية"
 	if tv: hint = "اضغط رجوع للاستراحة"
 	if endless_mode: hint = "سقوط واحد ينهي المحاولة"
-	elif tv and player_count > 1 and surprise_mode and setup_active: hint = "استخدم أداة الصندوق بالزر A"
+	elif tv and player_count > 1 and surprise_mode and setup_active: hint = "استخدم زر الأداة الظاهر في مسارك"
+	elif tv and cup_active() and setup_active: hint = "ثلاث جولات • ٥، ٣، ٢، ١ نقاط حسب المركز"
 	var y := r.position.y + (155 if tv else 348)
 	menu_text(modal, "يقفز آدم تلقائيًا", Rect2(x, y, w, 46), 32, Summit.GOLD)
 	menu_text(modal, line + "\n" + hint, Rect2(x, y + 47, w, 83), 24, Summit.MIST)
@@ -896,7 +921,6 @@ func build_hud() -> void:
 	for c in hud.get_children(): hud.remove_child(c); c.queue_free()
 	star_labels.clear()
 	effect_labels.clear()
-	secret_labels.clear()
 	height_labels.clear()
 	item_labels.clear()
 	item_icons.clear()
@@ -911,10 +935,6 @@ func build_hud() -> void:
 	var split := player_count > 1 and tv
 	var pause_size := 46.0 if tv else 64.0
 	var pause_rect := Rect2(canvas_size.x - pause_size - 14, safe_top - (6 if split else 0), pause_size, pause_size)
-	var flower := AtlasTexture.new()
-	flower.atlas = Stage.TRAILS
-	flower.region = Stage.trail_rect(15)
-	flower.filter_clip = true
 	var star := GameArt.object_texture(GameArt.STAR)
 	for i in range(player_count):
 		var origin := Vector2(views[i].position.x, safe_top)
@@ -937,10 +957,8 @@ func build_hud() -> void:
 		else:
 			score_icon(star, Rect2(origin + Vector2(score_x, center_y - 13), Vector2(26, 26)))
 			star_labels.append(label(hud, "0", Rect2(origin + Vector2(score_x + 31, 0), Vector2(44, h)), 20, MENU_GOLD, HORIZONTAL_ALIGNMENT_LEFT))
-			height_labels.append(label(hud, "0%", Rect2(origin + Vector2(88, 0), Vector2(right - 176, h if split else h - 12)), 18, MENU_CREAM))
-			score_icon(flower, Rect2(origin + Vector2(right - 87, center_y - 14), Vector2(29, 29)))
-			secret_labels.append(label(hud, "0/3", Rect2(origin + Vector2(right - 53, 0), Vector2(43, h)), 17, MENU_CREAM, HORIZONTAL_ALIGNMENT_LEFT))
-			var bar_width := width if split else width - 188.0
+			height_labels.append(label(hud, "0%", Rect2(origin + Vector2(88, 0), Vector2(right - 102, h if split else h - 12)), 18, MENU_CREAM))
+			var bar_width := width if split else width - 111.0
 			var start := origin + (Vector2(0, 43) if split else Vector2(94, h - 14))
 			box(hud, Rect2(start, Vector2(bar_width, 4)), Color("ffffff42"), Color.TRANSPARENT, 2)
 			var fill := box(hud, Rect2(start, Vector2(1, 4)), MENU_GOLD, Color.TRANSPARENT, 2)
@@ -1003,7 +1021,14 @@ func race_hint() -> String:
 	if tilt_enabled and mobile: return "أمِل الهاتف أو اسحب للتحرّك"
 	return "اسحب يمينًا ويسارًا للتحرّك"
 
+func cup_active() -> bool:
+	return player_count > 1 and not cooperative
+
 func start_race() -> void:
+	if state != "finish" or cup.last_stage == level or not cup_active() or cup.rounds >= 3 or cup.points.size() != player_count:
+		cup.reset(player_count)
+	personal_best = false
+	drift_step = -1
 	summit.release(); world_art = null
 	if sounds.has("help"): sounds.help.stop()
 	player_count = 1 if endless_mode else (clampi(player_count, 1, 4) if tv else 1)
@@ -1012,6 +1037,7 @@ func start_race() -> void:
 	model.cooperative = tv and player_count > 1 and cooperative
 	model.surprise_mode = tv and player_count > 1 and surprise_mode
 	pace.reset(model, game_speed)
+	model.grace_seconds = 10.0 * pace.rate()
 	select_music()
 	state = "countdown"
 	countdown = 3
@@ -1056,20 +1082,21 @@ func _physics_process(dt: float) -> void:
 			if not model.endless:
 				var progress: float = model.progress(i)
 				height_labels[i].text = "%d%%" % roundi(progress * 100)
-				secret_labels[i].text = "%d/3" % model.players[i].secrets.size()
 				progress_bars[i].fill.visible = progress > 0
 				progress_bars[i].fill.size.x = progress_bars[i].width * progress
 			if tv and i < effect_labels.size():
 				var runner: Dictionary = model.players[i]
 				var status := ""
-				if runner.hold_kind == "storm": status = "برق!"
+				if runner.finish >= 0 and not model.cooperative: status = "وصلت"
+				elif runner.feather > 0: status = "ريشة"
+				elif runner.hold_kind == "storm": status = "برق!"
 				elif runner.hold_kind == "puff": status = "شوك!"
 				elif runner.boots > 0: status = "سرعة %d" % ceili(runner.boots / pace.rate())
 				elif runner.crown > 0: status = "×٢ %d" % ceili(runner.crown / pace.rate())
 				effect_labels[i].text = status
 			if surprise_mode and i < item_labels.size():
-				var held_item := int(model.players[i].inventory)
-				item_labels[i].text = ("A  " + Model.item_name(held_item)) if held_item >= 0 else ""
+				var held_item := int(model.players[i].inventory) if model.players[i].finish < 0 else -1
+				item_labels[i].text = (item_prompt(i) + "  " + Model.item_name(held_item)) if held_item >= 0 else ""
 				item_icons[i].visible = held_item >= 0
 				if held_item >= 0: item_icons[i].texture = item_textures[held_item]
 		if is_instance_valid(touch_item_button):
@@ -1082,7 +1109,7 @@ func _physics_process(dt: float) -> void:
 				if model.players[i].finish >= 0: height_labels[i].text = "وصلت"
 		if not tv and is_instance_valid(guide_label):
 			var p: Dictionary = model.players[0]
-			var abilities := ""
+			var abilities := "ريشة  " if p.feather > 0 else ""
 			if p.boots > 0: abilities += "سرعة %dث  " % ceili(p.boots / pace.rate())
 			if p.crown > 0: abilities += "نجوم ×٢ %dث  " % ceili(p.crown / pace.rate())
 			if p.shield > 0: abilities += "درع %dث  " % ceili(p.shield / pace.rate())
@@ -1095,7 +1122,10 @@ func _physics_process(dt: float) -> void:
 			if is_instance_valid(guide_panel): guide_panel.visible = guide_label.visible
 			if guide_label.visible: set_race_hint(abilities.strip_edges() if abilities != "" else race_hint())
 		var seconds := int(model.elapsed / pace.rate())
-		clock_label.text = "%02d:%02d" % [seconds / 60, seconds % 60]
+		if cup_active() and model.first_arrival >= 0:
+			clock_label.text = "باقي %d ث" % maxi(0, ceili((model.first_arrival + model.grace_seconds - model.elapsed) / pace.rate()))
+		else:
+			clock_label.text = "%02d:%02d" % [seconds / 60, seconds % 60]
 
 func interpolating_race() -> bool:
 	return pace.selection != 1 and pace.course == model and (state == "racing" or (state == "paused" and resume_state == "racing"))
@@ -1109,9 +1139,9 @@ func visual_camera(index: int) -> float:
 func handle_game_events(events: Array[Dictionary]) -> void:
 	for event in events:
 		match event.kind:
-			"star", "secret":
+			"star":
 				stages[event.player].burst(event.position)
-				play_sound("star" if event.kind == "star" else "checkpoint")
+				play_sound("star")
 			"crumble": stages[event.player].crumble(event.position, event.width); play_sound("crumble")
 			"crack": play_sound("crack")
 			"power":
@@ -1140,7 +1170,24 @@ func handle_game_events(events: Array[Dictionary]) -> void:
 				play_sound("go")
 			"bounce":
 				stages[event.player].impact(false)
-				if event.player == 0: play_sound("bounce" + str(model.world))
+				if event.player == 0 or event.get("surface", 0) != Model.Surface.PLAIN:
+					var key := "bounce" + str(model.world)
+					if sounds.has(key):
+						var surface: int = event.get("surface", 0)
+						sounds[key].pitch_scale = [0.84 if event.get("wood", false) else 1.0, 1.38, 1.13, 1.55][surface]
+					play_sound(key)
+
+static func pad_prompt(device_name: String) -> String:
+	var pad := device_name.to_lower()
+	for name in ["dualshock", "dualsense", "playstation", "ps5", "ps4", "sony"]:
+		if pad.contains(name): return "×"
+	for name in ["nintendo", "switch", "joy-con"]:
+		if pad.contains(name): return "B"
+	return "A"
+
+func item_prompt(i: int) -> String:
+	if i == remote_player: return "OK"
+	return pad_prompt(Input.get_joy_name(slots[i])) if slots[i] >= 0 else "A"
 
 func use_touch_item() -> void:
 	if state != "racing" or not model.surprise_mode or player_count <= 1:
@@ -1159,7 +1206,7 @@ func read_directions():
 		# sample at 200%. Do not overshoot and turn back around the finger.
 		var p: Dictionary = model.players[0]
 		var dx: float = drag_target - p.p.x
-		var acceleration := 3100.0 if p.boots > 0 else 2100.0
+		var acceleration := Model.steering_acceleration(p, dx)
 		var speed := Model.BOOT_SPEED if p.boots > 0 else Model.SPEED
 		var brake := acceleration * GamePace.STEP * pace.rate()
 		var stop_speed := sqrt(brake * brake + 2.0 * acceleration * absf(dx)) - brake
@@ -1199,6 +1246,10 @@ func recenter_tilt() -> void:
 
 func _input(event: InputEvent) -> void:
 	if event is InputEventJoypadButton and tv and state in ["racing", "countdown"] and not slots.has(event.device) and (player_count == 1 or remote_player >= 0):
+		if event.button_index == JOY_BUTTON_A and event.pressed and state == "racing" and model.surprise_mode and remote_player >= 0:
+			handle_game_events(model.use_item(remote_player))
+			get_viewport().set_input_as_handled()
+			return
 		var remote_keys := {JOY_BUTTON_DPAD_LEFT: KEY_LEFT, JOY_BUTTON_DPAD_RIGHT: KEY_RIGHT, JOY_BUTTON_DPAD_UP: KEY_UP, JOY_BUTTON_DPAD_DOWN: KEY_DOWN}
 		if remote_keys.has(event.button_index):
 			held_keys[remote_keys[event.button_index]] = event.pressed
@@ -1281,7 +1332,8 @@ func _input(event: InputEvent) -> void:
 			toggle_performance()
 
 func controller_changed(device: int, connected: bool) -> void:
-	if not connected and slots.slice(0, player_count).has(device) and state in ["racing", "countdown"]: pause_race()
+	if not connected and slots.slice(0, player_count).has(device) and state in ["racing", "countdown"]:
+		if slots.find(device) != remote_player: pause_race()
 	if state == "lobby": show_lobby()
 	elif state == "paused": show_pause()
 	elif state == "setup": show_play_setup()
@@ -1481,19 +1533,34 @@ func show_control_settings(keep := "") -> void:
 	else: focus_button(keep)
 
 func show_finish() -> void:
+	if state == "finish": return
 	state = "finish"
 	play_sound("win")
-	if not demo:
-		unlocked = maxi(unlocked, mini(Worlds.COUNT - 1, level + 1))
+	if cup_active(): cup.record(model)
+	if player_count == 1:
 		var previous: Dictionary = records.get(str(level), {})
-		records[str(level)] = {"stars": maxi(int(previous.get("stars", 0)), model.players[0].stars), "secrets": maxi(int(previous.get("secrets", 0)), model.players[0].secrets.size())}
-		saved_game.clear()
+		var times: Dictionary = previous.get("times", {})
+		var key := "%d-%d" % [model.difficulty, pace.selection]
+		race_seconds = maxf(0.0, model.players[0].finish / pace.rate())
+		record_seconds = float(times.get(key, INF))
+		personal_best = race_seconds > 0 and race_seconds < record_seconds
+		if personal_best:
+			record_seconds = race_seconds
+			times[key] = record_seconds
+		previous.times = times
+		previous.stars = maxi(int(previous.get("stars", 0)), model.players[0].stars)
+		records[str(level)] = previous
+	if not demo:
+		if player_count == 1:
+			unlocked = maxi(unlocked, mini(Worlds.COUNT - 1, level + 1))
+			saved_game.clear()
 		save_options()
 	build_finish()
 	print("RACE_FINISHED players=%d level=%d time=%.3f" % [player_count, level, model.elapsed])
 
 func show_endless_finish() -> void:
 	state = "finish"
+	personal_best = model.endless_score > endless_best
 	endless_best = maxi(endless_best, model.endless_score)
 	if not demo: save_options()
 	play_sound("rescue")
@@ -1501,35 +1568,87 @@ func show_endless_finish() -> void:
 
 func finish_buttons(r: Rect2, title: String, go: Callable) -> void:
 	button(modal, title, Rect2(r.position + Vector2(28, 466), Vector2(r.size.x - 56, 106)), go, true).grab_focus()
-	mini_link("الرئيسية", 8, Rect2(r.position + Vector2(100, 586), Vector2(r.size.x - 200, 64)), show_lobby)
+	var w := r.size.x * 0.5
+	button(modal, "الرئيسية", Rect2(r.position + Vector2(w if not model.endless else w * 0.5, 586), Vector2(w - 12, 64)), show_lobby)
+	if not model.endless:
+		button(modal, "إعادة المرحلة", Rect2(r.position + Vector2(12, 586), Vector2(w - 12, 64)), start_race).name = "RetryStage"
 
 func build_endless_finish() -> void:
-	var r := intermission("انتهت المحاولة", "ارتفاعك %d\nأفضل ارتفاع %d" % [model.endless_score, endless_best], costume, backpack, false)
+	var r := intermission("رقم قياسي جديد!" if personal_best else "انتهت المحاولة", "ارتفاعك %d\nأفضل ارتفاع %d" % [model.endless_score, endless_best], costume, backpack, false)
 	finish_buttons(r, "حاول مجددًا", start_race)
 
 func build_finish() -> void:
 	if model.endless:
 		build_endless_finish()
 		return
-	var winner := 0
-	var tie := false
-	var best := INF
-	if player_count > 1:
-		for i in range(player_count):
-			var t: float = model.players[i].finish
-			if t < 0: continue
-			if t < best - 0.001:
-				best = t
-				winner = i
-				tie = false
-			elif absf(t - best) < 0.001: tie = true
+	if cup_active():
+		build_podium()
+		return
 	var title := "نجحنا معًا!" if model.cooperative else ("عالم مكتمل!" if level % 3 == 2 else "وصلنا إلى القمّة!")
-	var detail := "النجوم %d    •    الزهور %d من ٣" % [model.players[winner].stars, model.players[winner].secrets.size()]
-	if player_count > 1:
-		detail = ("تعاون رائع!" if model.cooperative else ("تعادل جميل" if tie else "فاز اللاعب %d" % (winner + 1))) + "\n%.2f ثانية" % (model.elapsed / pace.rate())
-	var r := intermission(title, detail, player_outfits[winner] if player_count > 1 else costume, player_packs[winner] if player_count > 1 else backpack, true)
+	if personal_best: title = "رقم قياسي جديد!"
+	var detail := "النجوم %d    •    %.2f ثانية" % [model.players[0].stars, race_seconds]
+	if not personal_best: detail += "\nأفضل وقت %.2f ثانية" % record_seconds
+	if model.cooperative: detail = "تعاون رائع!\n%.2f ثانية" % (model.elapsed / pace.rate())
+	var r := intermission(title, detail, player_outfits[0] if model.cooperative else costume, player_packs[0] if model.cooperative else backpack, true)
 	var next := "العالم التالي" if level % 3 == 2 else "المرحلة التالية"
 	finish_buttons(r, "رحلة جديدة" if level == Worlds.COUNT - 1 else next, advance_adventure)
+	if not low_detail: celebrate()
+
+func replay_world() -> void:
+	if state != "finish": return
+	level = model.world * 3
+	cup.reset(player_count)
+	start_race()
+
+func build_podium() -> void:
+	clear_modal()
+	var final := cup.rounds == 3
+	hud.hide()
+	for view in views: view.hide()
+	var sky := Summit.picture(modal, Summit.MAP, Rect2(Vector2.ZERO, canvas_size))
+	sky.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	menu_text(modal, "بطولة " + Worlds.WORLDS[model.world], Rect2(130, 25, 1020, 74), 56, Summit.GOLD)
+	var subtitle := "الترتيب بعد الجولة %d من ٣" % cup.rounds
+	if final: subtitle = "أبطال العالم" if cup.places.count(1) > 1 else "بطل العالم • اللاعب %d" % (cup.order[0] + 1)
+	menu_text(modal, subtitle, Rect2(190, 101, 900, 48), 31, Summit.MINT)
+	var layout: Array = [0,1] if player_count == 2 else ([1,0,2] if player_count == 3 else [1,0,2,3])
+	for col in player_count:
+		var id: int = cup.order[layout[col]]
+		var place: int = cup.places[id]
+		var x := 640.0 + (col - (player_count - 1) * 0.5) * 265.0
+		var feet := Vector2(x, 333 + 25 * (place - 1))
+		var column := Control.new()
+		column.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		modal.add_child(column)
+		var color: Color = [Summit.GOLD, Color("ccedff"), Color("ffae79"), Summit.MINT][place - 1]
+		var h := 172 if place == 1 else 147
+		show_outfit(column, feet, h, 229, player_outfits[id], player_packs[id])
+		var medallion := box(column, Rect2(x + 48, feet.y - h + 4, 42, 42), color, Color("fffbda"), 16)
+		menu_text(medallion, str(place), Rect2(0, -2, 42, 42), 29, Summit.INK)
+		menu_text(column, "اللاعب %d" % (id + 1), Rect2(x - 123, feet.y + 45, 246, 50), 31, color)
+		menu_text(column, "%d نقطة   (\u200e+%d\u200e)" % [cup.points[id], cup.earned[id]], Rect2(x - 123, feet.y + 92, 246, 41), 26)
+		var racer: Dictionary = model.players[id]
+		var result := "%.2f ث" % (racer.finish / pace.rate()) if racer.finish >= 0 else "%d%%" % roundi(model.progress(id) * 100)
+		menu_text(column, result, Rect2(x - 112, feet.y + 132, 224, 32), 21, Summit.MIST)
+		if not low_detail:
+			column.position.y = 38
+			column.create_tween().set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT).tween_property(column, "position:y", 0.0, 0.46).set_delay(0.075 * place)
+	var next := "الجولة التالية" if not final else ("رحلة جديدة" if model.world == 4 else "العالم التالي")
+	button(modal, next, Rect2(422, 580, 436, 97), advance_adventure, true).grab_focus()
+	button(modal, "الرئيسية", Rect2(910, 602, 236, 60), show_lobby)
+	button(modal, "إعادة البطولة", Rect2(137, 602, 241, 60), replay_world).name = "ReplayCup"
+	if not low_detail: celebrate()
+
+func celebrate() -> void:
+	for n in 16:
+		var x := canvas_size.x * (0.055 + 0.89 * n / 15)
+		var star := trail_icon(modal, 16, Vector2(x, -36), 16 + n % 4 * 5)
+		star.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var tween := star.create_tween().set_parallel()
+		tween.tween_property(star, "position", Vector2(x + sin(n * 4) * 45, canvas_size.y * 0.74), 1.25).set_delay((n * 7 % 16) * 0.04)
+		tween.tween_property(star, "rotation", 4.0, 1.85)
+		tween.tween_property(star, "modulate:a", 0.0, 0.65).set_delay(0.74)
+		tween.chain().tween_callback(star.queue_free)
 
 func save_journey() -> void:
 	if player_count == 1 and not endless_mode and state in ["racing", "paused", "countdown"] and not demo:
@@ -1655,6 +1774,14 @@ func _process(dt: float) -> void:
 	# Fixed-resolution TV viewports do not always signal a physical rotation.
 	if get_window().size != layout_pixels: schedule_layout()
 	total_time += dt
+	if state == "racing" and not low_detail:
+		var altitude: float = -model.players[0].camera
+		if player_count > 1:
+			for i in range(1, player_count): altitude = maxf(altitude, -model.players[i].camera)
+		var step := clampi(int(altitude / 115.0), 0, 70)
+		if drift_step != step:
+			drift_step = step
+			landscape_material.set_shader_parameter("drift", step / 70.0)
 	if is_instance_valid(illustration) and not low_detail:
 		help_time += dt
 		if state in ["lobby", "tutorial"]:
@@ -1709,6 +1836,7 @@ func _draw() -> void:
 	# and each crops its own view without a second full-screen image below it.
 	var world: int = model.world
 	var split := multiplayer_rendering()
+	landscape_material.set_shader_parameter("drift", maxf(drift_step, 0) / 70.0 if not low_detail else 0.0)
 	landscape_material.set_shader_parameter("haze", 0.34 if split else 0.14)
 	landscape_material.set_shader_parameter("detail_lod", 1.6 if split else 1.35)
 	material = landscape_material
@@ -1836,6 +1964,11 @@ func show_outfit(parent: Control, feet: Vector2, height: float, width: float, ou
 	var sprite := Wardrobe.outfit_preview(outfit, pack, height)
 	sprite.position = feet
 	parent.add_child(sprite)
+	if not low_detail:
+		var breath := sprite.create_tween().set_loops().set_trans(Tween.TRANS_SINE)
+		var rest := sprite.scale.y
+		breath.tween_property(sprite, "scale:y", rest * 1.009, 1.42)
+		breath.tween_property(sprite, "scale:y", rest, 1.42)
 
 func show_wardrobe(reset: bool = false) -> void:
 	if reset:

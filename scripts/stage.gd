@@ -124,7 +124,7 @@ func _process(dt: float) -> void:
 	var reconfigure: bool = configured_model != model or configured_base != model.endless_base
 	var invalidate: bool = reconfigure or last_view_height != view_height or last_detail != game.low_detail
 	var still: bool = game.state in ["paused", "countdown"] or (game.state == "finish" and (model.endless or game.low_detail))
-	if not invalidate and still and last_state == game.state:
+	if not invalidate and still and (last_state == game.state or game.state == "paused"):
 		return
 	last_state = game.state
 	last_view_height = view_height
@@ -133,6 +133,9 @@ func _process(dt: float) -> void:
 	var shown: Vector2 = game.visual_position(index)
 	var tracked: float = game.visual_camera(index)
 	var camera := camera_for(p, shown, tracked)
+	if not invalidate and not game.low_detail and dt > 0 and absf(camera - render_camera) < 80:
+		var lower := shown.y + minf(280.0 if model.endless else 400.0, view_height - 135.0) - view_height
+		camera = clampf(lerpf(render_camera, camera, 1.0 - exp(-dt * 33.0)), lower, shown.y - 135.0)
 	render_camera = camera
 	terrain_canvas.position.y = -camera
 	marks.position.y = -camera
@@ -151,7 +154,7 @@ func _process(dt: float) -> void:
 	var prior_first := row_first
 	var prior_end := row_end
 	var terrain_dirty := update_tiles(camera, invalidate or damage_changed)
-	var taken: int = p.collected.size() + p.branch_collected.size() + p.secrets.size()
+	var taken: int = p.collected.size() + p.branch_collected.size()
 	if invalidate or damage_changed or prior_first != row_first or prior_end != row_end or taken != reward_count:
 		reward_canvas.queue_redraw()
 		reward_count = taken
@@ -195,6 +198,16 @@ func _process(dt: float) -> void:
 			# Moving out of range of a ledge should never tuck the legs again.
 			flight_phase = maxf(phase, flight_phase) if p.v.y > 0 else phase
 			hero.flight(jump, flight_phase)
+	if not game.low_detail and game.state == "racing" and p.finish < 0:
+		# Keep the soles fixed while knees absorb the impact. A slight
+		# shoulder lag follows steering without rotating the landing point.
+		var compression := 0.036 * float(p.squash)
+		var pose := hero.transform
+		pose.y.y *= 1.0 - compression
+		pose.y.x = pose.y.y * clampf(-p.v.x / 9800.0, -0.04, 0.04)
+		hero.transform = pose
+	if game.state != "paused":
+		hero.pack_motion(p.v, p.squash, game.low_detail or game.state != "racing")
 	hero.modulate.a = 0.7 if p.invulnerable > 0 else 1.0
 	if game.state == "racing":
 		if not sparkles.is_empty(): step_particles(sparkles, dt, 140.0)
@@ -297,7 +310,7 @@ func predicted_landing(player: Dictionary) -> Vector2:
 			best = project_surface(player, best, plat.x, plat.y, plat.w, i if plat.moving else -1)
 		if model.branch_exists(index, i):
 			best = project_surface(player, best, plat.branch_x, plat.get("branch_y", plat.y), plat.branch_w, -1)
-		if plat.has("ledge"):
+		if plat.has("ledge") and model.ledge_active(i, model.elapsed):
 			best = project_surface(player, best, plat.ledge.x, plat.ledge.y, plat.ledge.w, -1, 0.0)
 	return best
 
@@ -385,8 +398,11 @@ func _draw() -> void:
 		var plat: Dictionary = model.platforms[i]
 		var y: float = plat.y - camera
 		if y < -140 or y > view_height + 90: continue
-		if plat.has("secret_id") and not player.secrets.has(plat.secret_id):
-			badge(15, model.secret_position(plat.secret_id) - Vector2(0, camera), 42)
+		if plat.has("assist_id") and not player.assists.has(plat.assist_id):
+			var pos: Vector2 = model._pickup_position(i) - Vector2(0, camera)
+			draw_lift(pos, model.lift_kind(plat.assist_id))
+		if plat.has("ledge") and plat.ledge.has("surface"):
+			draw_surface(i, plat.ledge, camera, time)
 		if plat.has("trail_kind"):
 			draw_trail(i, plat, player, y, time)
 		if not model.platform_exists(index, i): continue
@@ -441,6 +457,11 @@ func _draw() -> void:
 		draw_power(at, power)
 	var center := hero.position - Vector2(0, 50)
 	if player.invisible <= 0:
+		if player.ride == Model.Lift.BUBBLE:
+			geometry.circle(center, 68, Color("5aeaff40"))
+			geometry.arc(center, 68, 0, TAU, 32, Color("c5fcff"), 4)
+		elif player.ride == Model.Lift.ROCKET:
+			draw_lift(hero.position + Vector2(0, 17), Model.Lift.ROCKET)
 		if player.shield > 0:
 			badge(7, center, 126)
 		if player.bubble: draw_power(center + Vector2(48, 15), 2, 0.55)
@@ -480,6 +501,50 @@ func flush_decoration() -> void:
 	trail_batch.clear()
 	geometry.clear(); item_batch.clear()
 
+func draw_lift(at: Vector2, kind: int) -> void:
+	var white := Color("fffbe0")
+	if kind == Model.Lift.BUBBLE:
+		geometry.circle(at, 21, Color("2ab4db9a"))
+		geometry.arc(at, 21, 0, TAU, 24, Color("985ee4"), 3)
+		geometry.arc(at, 17, -2.7, -1.2, 9, white, 4, true)
+		geometry.circle(at + Vector2(10, 9), 3, white)
+	elif kind == Model.Lift.FEATHER:
+		var outline := PackedVector2Array([at + Vector2(-12,12), at + Vector2(-10,-7), at + Vector2(0,-17), at + Vector2(16,-22), at + Vector2(14,-6), at + Vector2(5,-2), at + Vector2(12,-2), at + Vector2(4,8), at + Vector2(-12,12)])
+		geometry.polygon(outline.slice(0,8), Color("59ffdf"))
+		geometry.polyline(outline, Color("116584"), 3, true)
+		geometry.line(at + Vector2(-18,20), at + Vector2(8,-12), white, 3, true)
+	else:
+		geometry.polygon(PackedVector2Array([at+Vector2(-6,10),at+Vector2(0,25),at+Vector2(6,10)]), Color("ffae22"))
+		geometry.polygon(PackedVector2Array([at+Vector2(-16,15), at+Vector2(0,-20), at+Vector2(16,15),at+Vector2(0,10)]), Color("dd3742"))
+		geometry.ellipse(at, 9, 15, white, true)
+		geometry.arc(at, 7, 0, TAU, 14, Color("143a72"), 3)
+		geometry.circle(at, 5, Color("37ceff"))
+		geometry.polygon(PackedVector2Array([at+Vector2(-8,-8),at+Vector2(0,-24),at+Vector2(8,-8)]), Color("f1473d"))
+
+func draw_surface(i: int, ledge: Dictionary, camera: float, time: float) -> void:
+	var at := Vector2(ledge.x, ledge.y - camera - 3)
+	var edge := Vector2(ledge.w * 0.45, 0)
+	match ledge.surface:
+		Model.Surface.ICE:
+			geometry.line(at-edge, at+edge, Color("33ceff"), 6)
+			for x in [-13, 5, 14]:
+				geometry.line(at+Vector2(x,-4), at+Vector2(x-6,3), Color.WHITE, 3)
+		Model.Surface.WIND:
+			var sign_x := 1 if at.x < Model.CENTER else -1
+			for k in 3:
+				var tip := at + Vector2(sign_x * (15 - 3 * k + 5 * sin(time * 6)), -23 + 7 * k)
+				geometry.line(tip - Vector2(32 * sign_x, 0), tip, Color("277dbe"), 5, true)
+				geometry.line(tip - Vector2(31 * sign_x, 1), tip, Color.WHITE, 2)
+				geometry.circle(tip, 3, Color("6ef7ff"))
+		Model.Surface.PHASE:
+			var left: float = game.model.phase_left(i, time)
+			if left > 0:
+				geometry.line(at-edge, at+edge, Color("6f28bd"), 6)
+				geometry.line(at-edge, at-edge+2*edge*minf(left, 1.0), Color("ffafff"), 4)
+			else:
+				for k in 6:
+					geometry.circle(at + edge * (k * 0.4 - 1), 2.3, Color("974baa88"))
+
 func draw_spring_guide(at: Vector2, horizontal_delta: float) -> void:
 	var lean := clampf(horizontal_delta / 220.0, -1.0, 1.0)
 	var side := Vector2(10, lean * 4)
@@ -499,6 +564,13 @@ func draw_terrain() -> void:
 		if branches[i].visible: submit_tile(branches[i])
 		if ledges[i].visible: submit_tile(ledges[i])
 	terrain_batch.submit(terrain_canvas, PLATFORM)
+	# Draw fissures in the cached floor itself, never a marker above it.
+	for i in range(row_first, row_end):
+		var row: Dictionary = game.model.platforms[i]
+		if terrain[i].visible and row.durability > 0:
+			var x: float = row.x
+			var crack := PackedVector2Array([Vector2(x-5,row.y), Vector2(x+1,row.y+3), Vector2(x-2,row.y+5), Vector2(x+3,row.y+8)])
+			terrain_canvas.draw_polyline(crack, Color("472839"), 3.2 if row.get("drop_on_contact",false) else 1.6)
 
 func submit_tile(tile: Tile) -> void:
 	terrain_batch.rect_region(Rect2(tile.position, tile.region_rect.size * tile.scale), tile.region_rect, PLATFORM, Color.WHITE)
@@ -630,7 +702,7 @@ func configure_terrain() -> void:
 	animated.clear()
 	for i in range(model.platforms.size()):
 		var row: Dictionary = model.platforms[i]
-		if row.spring or row.mud or row.sticky or row.moving or row.checkpoint or row.enemy or row.orb or row.has("trail_kind") or row.has("secret_id") or i == model.course_steps:
+		if row.spring or row.mud or row.sticky or row.moving or row.checkpoint or row.enemy or row.orb or row.has("trail_kind") or row.has("assist_id") or (row.has("ledge") and row.ledge.has("surface")) or i == model.course_steps:
 			animated.append(i)
 	ink_cache_seed = -1
 	fx_seed = -2
@@ -688,7 +760,8 @@ func update_tiles(camera: float, refresh: bool) -> bool:
 		var ledge := ledges[i]
 		var show_ledge := false
 		if plat.has("ledge") and in_view(plat.ledge.y, camera):
-			show_ledge = true
+			if plat.ledge.get("surface") == Model.Surface.PHASE: moving_in_view = true
+			show_ledge = model.ledge_active(i, model.elapsed)
 			if refresh or not ledge.visible:
 				ledge.register(plat.ledge.w, Art.platform_id(model.world, 1))
 				ledge.position = Vector2(plat.ledge.x, plat.ledge.y) + ledge.offset

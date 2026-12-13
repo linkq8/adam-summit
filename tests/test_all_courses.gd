@@ -138,7 +138,7 @@ func check_distribution(m) -> void:
 		if kind == Model.Trail.CROWN: crown_row = i
 		crowns += int(kind == Model.Trail.CROWN)
 		springs += int(row.spring)
-		var pickup := row.has("box_id") or row.has("power_id") or row.has("secret_id")
+		var pickup := row.has("box_id") or row.has("power_id") or row.has("assist_id")
 		if pickup or row.has("trail_kind") or row.spring:
 			check(i - last_large >= 2, "Large icons have a clear approach")
 			check(not row.enemy and not row.orb and not row.mud and not row.sticky and not row.checkpoint and row.durability == 0, "Large icons never mask hazards")
@@ -160,7 +160,7 @@ func check_distribution(m) -> void:
 	check(rewards == 6 and side_stars == 1, "Five regular stars and one optional bonus per course")
 	check(after_crown and after_magnet, "The crown and magnet each have a star ahead")
 	check(boots == 2 and crowns == 1 and springs == 2, "Limit large assists in every chapter")
-	check(m.power_rows.size() == 3 and m.secret_rows.size() == 3 and m.box_rows.size() == 4, "All special pickups have a free row")
+	check(m.power_rows.size() == 3 and m.assist_rows.size() == 3 and m.box_rows.size() == 4, "All special pickups have a free row")
 
 func check_ledges() -> void:
 	for endless in [false, true]:
