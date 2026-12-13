@@ -9,7 +9,30 @@ func check(ok: bool, message: String):
 		failures += 1
 		printerr(message)
 
+func check_outfit_previews() -> void:
+	var cell := Wardrobe.CELL * Wardrobe.PREVIEW_SCALE
+	var drawings := {}
+	for id in range(Wardrobe.OUTFITS.size()):
+		var preview := Wardrobe.outfit_preview(id, id % 3, 385.0)
+		var image := preview.texture.get_image().get_region(Rect2i(preview.frame_coords * cell, cell))
+		var bounds := image.get_used_rect()
+		drawings[hash(image.get_data())] = true
+		check(Rect2i(Vector2i.ZERO, cell).grow(-3).encloses(bounds), "Standing outfit fits in its cell")
+		check(absf(bounds.size.y * preview.scale.y - 385) < 3, "Standing outfits keep the same height")
+		check(absf(bounds.end.y + preview.offset.y) <= 2, "Boots meet the ledge")
+		# The silhouette widens from the jaw into the shoulders without an exposed neck.
+		for y in range(284, 312):
+			var row := image.get_region(Rect2i(0, y, cell.x, 1))
+			check(row.get_pixel(cell.x / 2, 0).a > 0.99 and row.get_used_rect().size.x >= 88, "Chin meets the collar on outfit %d" % id)
+		if id % 3 == 0:
+			check(preview.material == null, "Gold pack needs no recoloring")
+		else:
+			check(preview.material.get_shader_parameter("wardrobe_preview") and preview.material.get_shader_parameter("pack_palette") == id % 3, "Pack uses the standing pose palette mask")
+		preview.free()
+	check(drawings.size() == Wardrobe.OUTFITS.size(), "All outfit previews are distinct")
+
 func run():
+	check_outfit_previews()
 	var hero := Wardrobe.new()
 	root.add_child(hero)
 	var textures := {}

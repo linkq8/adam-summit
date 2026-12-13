@@ -468,7 +468,7 @@ func clear_modal() -> void:
 
 func portrait(parent: Node, row: int, at: Vector2, height: float, frame: int = 0, pack_override: int = -1) -> Wardrobe:
 	var sprite := Wardrobe.new()
-	sprite.style(row, pack_override if pack_override >= 0 else (preview_pack if state == "wardrobe" else backpack))
+	sprite.style(row, pack_override if pack_override >= 0 else backpack)
 	sprite.frame = frame
 	sprite.position = at + Vector2(0, height / 2)
 	sprite.set_meta("rest", sprite.position)
@@ -1831,6 +1831,12 @@ func select_music() -> void:
 	music.stream = load("res://assets/audio/world%d.wav" % model.world)
 	apply_audio()
 
+func show_outfit(parent: Control, feet: Vector2, height: float, width: float, outfit: int, pack: int) -> void:
+	Summit.ledge(parent, feet, width)
+	var sprite := Wardrobe.outfit_preview(outfit, pack, height)
+	sprite.position = feet
+	parent.add_child(sprite)
+
 func show_wardrobe(reset: bool = false) -> void:
 	if reset:
 		preview_outfit = costume
@@ -1846,7 +1852,7 @@ func show_wardrobe(reset: bool = false) -> void:
 	var y := r.end.y - (514 if tv else 399)
 	var height := 385.0 if tv else minf(389, (y - r.position.y - 76) * 0.78)
 	var feet := Vector2(337, 542) if tv else Vector2(canvas_size.x / 2, y - height * 0.263)
-	preview_team(feet, height, 1, preview_outfit, preview_pack)
+	show_outfit(modal, feet, height, height * 1.23, preview_outfit, preview_pack)
 	menu_text(modal, Wardrobe.OUTFITS[preview_outfit], Rect2(x, y, w, 52), 39, Summit.GOLD)
 	var gap := w / 4
 	var swatches: Array[Button] = []
@@ -1914,8 +1920,7 @@ func show_players(focus_index: int = -1) -> void:
 		group.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		modal.add_child(group)
 		menu_text(group, "اللاعب %d" % (i + 1), Rect2(0, -7, width, 45), 28, Summit.OUTFITS[player_outfits[i]])
-		Summit.ledge(group, Vector2(width / 2, 248), 219)
-		portrait(group, player_outfits[i], Vector2(width / 2, 143), 210, 0, player_packs[i])
+		show_outfit(group, Vector2(width / 2, 248), 210, 219, player_outfits[i], player_packs[i])
 		for category in range(3):
 			var names := [Wardrobe.OUTFITS[player_outfits[i]], Wardrobe.PACKS[player_packs[i]], "ريموت" if remote_player == i else ("يد متصلة" if slots[i] in Input.get_connected_joypads() else "انضمّ باليد")]
 			var index := i * 3 + category

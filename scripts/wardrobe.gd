@@ -3,6 +3,8 @@ const OUTFITS := ["الطيّار", "المتسابق", "الكشّاف", "را�
 const PACKS := ["ذهبية", "مرجانية", "بنفسجية"]
 const PACK_COLORS := [Color("ffbf35"), Color("ff7158"), Color("ba83ff")]
 const CHARACTER_SHADER = preload("res://scripts/character.gdshader")
+const PREVIEW_PATH := "res://assets/characters/adam-wardrobe.png"
+const PREVIEW_SCALE := 2
 const CHARACTER_PATHS := ["res://assets/characters/adam-pilot-v13.png", "res://assets/characters/adam-rally-v13.png", "res://assets/characters/adam-ranger-v13.png", "res://assets/characters/adam-space-v13.png"]
 
 # The first two cells are shared by both sequences. Every drawing has the
@@ -46,13 +48,32 @@ static func airborne_step(t: float) -> Step:
 
 func style(row: int, pack: int) -> void:
 	texture = load(CHARACTER_PATHS[clampi(row, 0, CHARACTER_PATHS.size() - 1)])
+	_set_pack(self, pack, false)
+
+# The standing poses share one higher-resolution strip. Only outfit selection
+# needs it. Keep the jumping sprites and their landing pivots independent.
+static func outfit_preview(row: int, pack: int, height: float) -> Sprite2D:
+	var sprite := Sprite2D.new()
+	sprite.name = "OutfitPreview"
+	sprite.texture = load(PREVIEW_PATH)
+	sprite.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	sprite.hframes = OUTFITS.size()
+	sprite.frame = clampi(row, 0, sprite.hframes - 1)
+	sprite.centered = false
+	sprite.offset = -SOLES * PREVIEW_SCALE
+	sprite.scale = Vector2.ONE * (height / (HEIGHT * PREVIEW_SCALE))
+	_set_pack(sprite, pack, true)
+	return sprite
+
+static func _set_pack(sprite: Sprite2D, pack: int, preview: bool) -> void:
 	if pack == 0:
-		material = null
+		sprite.material = null
 		return
-	if material == null:
-		material = ShaderMaterial.new()
-		material.shader = CHARACTER_SHADER
-	material.set_shader_parameter("pack_palette", pack)
+	if sprite.material == null:
+		sprite.material = ShaderMaterial.new()
+		sprite.material.shader = CHARACTER_SHADER
+		sprite.material.set_shader_parameter("wardrobe_preview", preview)
+	sprite.material.set_shader_parameter("pack_palette", pack)
 
 func face(direction: float, height: float) -> void:
 	# Reflect around the collision point instead of the texture midpoint.

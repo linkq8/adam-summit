@@ -42,6 +42,10 @@ func check_garment(button: Button, id: int) -> void:
 	check(frame.filter_clip and art.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Garment art leaves presses to the button")
 	check(Rect2(Vector2.ZERO, button.size).grow(1).encloses(art.get_rect()), "Jacket fits inside the button")
 
+func check_preview(parent: Node, id: int) -> void:
+	var sprite := parent.get_node_or_null("OutfitPreview") as Sprite2D
+	check(sprite != null and sprite.texture.resource_path == game.Wardrobe.PREVIEW_PATH and sprite.frame == id, "Correct standing pose for outfit %d" % id)
+
 func run() -> void:
 	game = load("res://main.tscn").instantiate()
 	root.add_child(game)
@@ -83,12 +87,14 @@ func run() -> void:
 				check(game.preview_pack == id and game.backpack == 0, "Preview does not overwrite saved gear")
 				check(root.gui_get_focus_owner().name == "Bag%d" % id, "Bag keeps controller focus")
 			game.modal.get_node("Outfit3").pressed.emit()
+			check_preview(game.modal, 3)
 			var wear: Button = game.modal.get_node("WearOutfit")
 			check(not wear.disabled and wear.get_meta("kind") == "launch", "Wear action available with no stars")
 			check(game.modal.find_child("Locked", true, false) == null, "No wardrobe padlocks on TV")
 			inspect_focus()
 		else:
 			for i in range(count):
+				check_preview(game.modal.get_node("Racer%d" % i), game.player_outfits[i])
 				check_garment(game.modal.get_node("RacerChoice%d" % (i * 3)), game.player_outfits[i])
 		game.menu_back()
 		check(root.gui_get_focus_owner().name == "ChooseOutfit", "Clothing returns to its own setup row")
@@ -112,6 +118,7 @@ func run() -> void:
 		check_garment(button, id)
 		check(not button.has_node("Locked"), "Phone outfits have no padlocks")
 		button.pressed.emit()
+		check_preview(game.modal, id)
 		check(game.preview_outfit == id, "Selected outfit updates full preview")
 		check(game.modal.get_node("Outfit%d" % id).has_node("Selected"), "Selected icon stays marked")
 	game.menu_back()
