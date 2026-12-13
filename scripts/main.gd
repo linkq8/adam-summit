@@ -17,7 +17,8 @@ var world_art: Texture2D
 const Summit = preload("res://scripts/summit_menu.gd")
 var summit := Summit.new()
 const SCENERY := ["res://assets/garden-v2.png", "res://assets/world-backgrounds.png", "res://assets/coast-forest-backgrounds.png"]
-const SKY := [Color("317c93"), Color("485a96"), Color("25688c"), Color("16798a"), Color("242d60")]
+const ATMOSPHERE := [Color("98e2f3"), Color("a2bdf2"), Color("98d6f1"), Color("8addea"), Color("94adf3")]
+var landscape_material := ShaderMaterial.new()
 var scenery: Texture2D
 const BLUE := Color("167a95")
 const ORANGE := Color("cc6542")
@@ -129,6 +130,7 @@ var storage_path := "user://journey.json"
 var last_back_msec := -1000
 
 func _ready() -> void:
+	landscape_material.shader = preload("res://scripts/landscape.gdshader")
 	Engine.max_fps = 60
 	# Android Back must reach our state machine instead of quitting immediately.
 	get_tree().quit_on_go_back = false
@@ -910,7 +912,7 @@ func build_hud() -> void:
 		return
 	var split := player_count > 1 and tv
 	var pause_size := 46.0 if tv else 64.0
-	var pause_rect := Rect2(canvas_size.x - pause_size - 14, safe_top, pause_size, pause_size)
+	var pause_rect := Rect2(canvas_size.x - pause_size - 14, safe_top - (6 if split else 0), pause_size, pause_size)
 	var flower := AtlasTexture.new()
 	flower.atlas = Stage.TRAILS
 	flower.region = Stage.trail_rect(15)
@@ -921,46 +923,43 @@ func build_hud() -> void:
 		var width: float = views[i].size.x
 		var color: Color = RACER_COLORS[player_outfits[i] if split else costume]
 		if not split:
-			width = minf(560.0, canvas_size.x - pause_size - 38)
+			width = minf(366.0, canvas_size.x - pause_size - 38)
 			origin.x = (canvas_size.x - width - pause_size - 10) * 0.5
 			pause_rect.position.x = origin.x + width + 10
-			var panel := box(hud, Rect2(origin, Vector2(width, pause_size)), Color("113655ed"), Color("b8f7f9"), 16)
+			var panel := box(hud, Rect2(origin, Vector2(width, pause_size)), Color("11314fee"))
 			var style := panel.get_theme_stylebox("panel") as StyleBoxFlat
-			style.set_corner_radius_all(24)
-			style.shadow_color = Color("11365544")
-			style.shadow_size = 4
-			style.shadow_offset = Vector2(0, 3)
-		var h := 44.0 if split else pause_size - 8
+			style.set_corner_radius_all(int(pause_size * 0.5))
+		var h := 40.0 if split else pause_size
 		var right := width - (pause_size + 5 if split and i == player_count - 1 else 0.0)
 		var center_y := h * 0.5
-		var score_x := 6.0 if split else 12.0
+		var score_x := 6.0 if split else 18.0
 		if model.endless:
 			star_labels.append(label(hud, "ارتفاع %d" % model.endless_score, Rect2(origin, Vector2(width * 0.5, h)), 21, MENU_GOLD))
 			height_labels.append(label(hud, "الأفضل %d" % endless_best, Rect2(origin + Vector2(width * 0.5, 0), Vector2(width * 0.5, h)), 18, MENU_CREAM))
 		else:
 			score_icon(star, Rect2(origin + Vector2(score_x, center_y - 13), Vector2(26, 26)))
 			star_labels.append(label(hud, "0", Rect2(origin + Vector2(score_x + 31, 0), Vector2(44, h)), 20, MENU_GOLD, HORIZONTAL_ALIGNMENT_LEFT))
-			height_labels.append(label(hud, "0%", Rect2(origin + Vector2(score_x + 75, 0), Vector2(right - score_x - 153, h)), 18, MENU_CREAM))
-			score_icon(flower, Rect2(origin + Vector2(right - 82, center_y - 14), Vector2(29, 29)))
-			secret_labels.append(label(hud, "0/3", Rect2(origin + Vector2(right - 48, 0), Vector2(43, h)), 17, MENU_CREAM, HORIZONTAL_ALIGNMENT_LEFT))
-		var inset := 0.0 if split else 18.0
-		var bar_width := width - 2.0 * inset
-		var start := origin + Vector2(inset, 47 if split else h - 2)
-		box(hud, Rect2(start, Vector2(bar_width, 5)), Color("ffffff42"), Color.TRANSPARENT, 3)
-		var fill := box(hud, Rect2(start, Vector2(1, 5)), MENU_GOLD, Color.TRANSPARENT, 3)
-		progress_bars.append({"fill": fill, "width": bar_width})
+			height_labels.append(label(hud, "0%", Rect2(origin + Vector2(88, 0), Vector2(right - 176, h if split else h - 12)), 18, MENU_CREAM))
+			score_icon(flower, Rect2(origin + Vector2(right - 87, center_y - 14), Vector2(29, 29)))
+			secret_labels.append(label(hud, "0/3", Rect2(origin + Vector2(right - 53, 0), Vector2(43, h)), 17, MENU_CREAM, HORIZONTAL_ALIGNMENT_LEFT))
+			var bar_width := width if split else width - 188.0
+			var start := origin + (Vector2(0, 43) if split else Vector2(94, h - 14))
+			box(hud, Rect2(start, Vector2(bar_width, 4)), Color("ffffff42"), Color.TRANSPARENT, 2)
+			var fill := box(hud, Rect2(start, Vector2(1, 4)), MENU_GOLD, Color.TRANSPARENT, 2)
+			fill.hide()
+			progress_bars.append({"fill": fill, "width": bar_width})
 		if tv:
-			var status := label(hud, "", Rect2(origin + Vector2(100 if split else 0, 55), Vector2(width - 248 if split and surprise_mode else width - 100 if split else width, 27)), 15, MENU_GOLD)
+			var status := label(hud, "", Rect2(origin + Vector2(88 if split else 0, 51), Vector2(width - 213 if split and surprise_mode else width - 88 if split else width, 27)), 15, MENU_GOLD)
 			status.add_theme_color_override("font_outline_color", Color("15354b"))
 			status.add_theme_constant_override("outline_size", 4)
 			effect_labels.append(status)
 		if player_count > 1:
-			box(hud, Rect2(origin + Vector2(0, 56), Vector2(100, 26)), color, Color.TRANSPARENT, 9)
-			label(hud, "اللاعب %d" % (i + 1), Rect2(origin + Vector2(0, 55), Vector2(100, 26)), 16, Color.WHITE)
-			var icon := score_icon(null, Rect2(origin + Vector2(width - 148, 54), Vector2(28, 28)))
+			box(hud, Rect2(origin + Vector2(0, 51), Vector2(86, 26)), color, Color.TRANSPARENT, 9)
+			label(hud, "اللاعب %d" % (i + 1), Rect2(origin + Vector2(0, 50), Vector2(86, 26)), 16, Color.WHITE)
+			var icon := score_icon(null, Rect2(origin + Vector2(width - 123, 50), Vector2(28, 28)))
 			icon.hide()
 			item_icons.append(icon)
-			var item := label(hud, "", Rect2(origin + Vector2(width - 114, 54), Vector2(114, 28)), 15, MENU_CREAM, HORIZONTAL_ALIGNMENT_LEFT)
+			var item := label(hud, "", Rect2(origin + Vector2(width - 89, 50), Vector2(89, 28)), 15, MENU_CREAM, HORIZONTAL_ALIGNMENT_LEFT)
 			item.visible = surprise_mode
 			item_labels.append(item)
 	var pause_btn := button(hud, "", pause_rect, pause_race, true)
@@ -978,15 +977,33 @@ func build_hud() -> void:
 	perf_label.visible = showing_perf
 	if not tv:
 		var has_touch_action := mobile and surprise_mode and player_count > 1
-		var guide_width := canvas_size.x - (136 if has_touch_action else 40)
-		guide_panel = box(hud, Rect2(20, canvas_size.y - safe_bottom - 40, guide_width, 34), Color("103b4aea"), Color.TRANSPARENT, 14)
-		guide_label = label(hud, ("أمِل الهاتف أو اسحب • الأسهم الذهبية: طريق أسرع" if tilt_enabled and mobile else "اسحب للتحرّك • الأسهم الذهبية: طريق أسرع"), Rect2(25, canvas_size.y - safe_bottom - 40, guide_width - 10, 34), 15, MENU_CREAM)
+		var guide_width := minf(460.0, canvas_size.x - (136 if has_touch_action else 40))
+		var guide_x := (canvas_size.x - guide_width - (104 if has_touch_action else 0)) * 0.5
+		var guide_rect := Rect2(guide_x, canvas_size.y - safe_bottom - 38, guide_width, 34)
+		guide_panel = box(hud, guide_rect, Color("11314fe0"), Color.TRANSPARENT, 16)
+		guide_label = label(hud, "", guide_rect, 16, MENU_CREAM)
+		set_race_hint(race_hint())
 		if has_touch_action:
 			touch_item_button = button(hud, "أداة", Rect2(canvas_size.x - 106, canvas_size.y - safe_bottom - 78, 86, 76), use_touch_item, true)
 			touch_item_button.add_theme_font_size_override("font_size", 17)
 			touch_item_button.expand_icon = true
 			touch_item_button.disabled = true
 	hud_time = 0.1
+
+func set_race_hint(text: String) -> void:
+	if guide_label.text == text: return
+	guide_label.text = text
+	# Short instructions need only a small floating caption. Keep the maximum
+	# width for multiple active timers without overlapping the touch action.
+	var text_width := FONT.get_string_size(text, HORIZONTAL_ALIGNMENT_CENTER, -1, 16).x
+	var width := minf(guide_label.size.x, text_width + 44)
+	guide_panel.size.x = width
+	guide_panel.position.x = guide_label.position.x + (guide_label.size.x - width) * 0.5
+
+func race_hint() -> String:
+	if model.endless: return "اصعد قدر ما تستطيع، فالسقوط ينهي المحاولة"
+	if tilt_enabled and mobile: return "أمِل الهاتف أو اسحب للتحرّك"
+	return "اسحب يمينًا ويسارًا للتحرّك"
 
 func start_race() -> void:
 	summit.release(); world_art = null
@@ -1039,9 +1056,11 @@ func _physics_process(dt: float) -> void:
 		for i in range(player_count):
 			star_labels[i].text = "ارتفاع %d" % model.endless_score if model.endless else str(model.players[i].stars)
 			if not model.endless:
-				height_labels[i].text = "%d%%" % roundi(model.progress(i) * 100)
+				var progress: float = model.progress(i)
+				height_labels[i].text = "%d%%" % roundi(progress * 100)
 				secret_labels[i].text = "%d/3" % model.players[i].secrets.size()
-			progress_bars[i].fill.size.x = maxf(1.0, progress_bars[i].width * (fmod(float(model.endless_score), 2000.0) / 2000.0 if model.endless else model.progress(i)))
+				progress_bars[i].fill.visible = progress > 0
+				progress_bars[i].fill.size.x = progress_bars[i].width * progress
 			if tv and i < effect_labels.size():
 				var runner: Dictionary = model.players[i]
 				var status := ""
@@ -1052,7 +1071,7 @@ func _physics_process(dt: float) -> void:
 				effect_labels[i].text = status
 			if surprise_mode and i < item_labels.size():
 				var held_item := int(model.players[i].inventory)
-				item_labels[i].text = ("A  " + Model.item_name(held_item)) if held_item >= 0 else "A  —"
+				item_labels[i].text = ("A  " + Model.item_name(held_item)) if held_item >= 0 else ""
 				item_icons[i].visible = held_item >= 0
 				if held_item >= 0: item_icons[i].texture = item_textures[held_item]
 		if is_instance_valid(touch_item_button):
@@ -1073,10 +1092,10 @@ func _physics_process(dt: float) -> void:
 			if p.bubble: abilities += "فقاعة إنقاذ ✓"
 			if p.hold_kind == "storm": abilities = "برق! جرّب الأرضية الجانبية"
 			elif p.hold_kind == "puff": abilities = "شوك! اهْبِط على الطرف الخالي"
-			var hint_window: bool = model.elapsed < 8.0 or fmod(model.elapsed, 18.0) < 4.0
+			var hint_window: bool = model.elapsed < 4.0
 			guide_label.visible = abilities != "" or hint_window
 			if is_instance_valid(guide_panel): guide_panel.visible = guide_label.visible
-			guide_label.text = abilities if abilities != "" else ("سقوط واحد ينهي المحاولة • ارتفاعك هو نقاطك" if model.endless else ("السهم الأحمر يدلّ على أرضية تنهار فورًا" if not model.endless and int(model.elapsed / 18.0) % 2 == 1 else ("أمِل الهاتف أو اسحب • الأسهم الذهبية: طريق أسرع" if tilt_enabled and mobile else "اسحب للتحرّك • الأسهم الذهبية: طريق أسرع")))
+			if guide_label.visible: set_race_hint(abilities.strip_edges() if abilities != "" else race_hint())
 		var seconds := int(model.elapsed / pace.rate())
 		clock_label.text = "%02d:%02d" % [seconds / 60, seconds % 60]
 
@@ -1683,6 +1702,7 @@ func capture_lobby() -> void:
 
 func _draw() -> void:
 	if state in ["lobby", "setup", "players", "worlds", "wardrobe", "mode_select", "speed_select", "settings", "controls", "updates", "tutorial"]:
+		material = null
 		scenery = null
 		summit.background(self, canvas_size, state)
 		return
@@ -1690,32 +1710,47 @@ func _draw() -> void:
 	# Paint once, in the cached parent canvas. Lanes share a single texture
 	# and each crops its own view without a second full-screen image below it.
 	var world: int = model.world
+	var split := multiplayer_rendering()
+	landscape_material.set_shader_parameter("haze", 0.34 if split else 0.14)
+	landscape_material.set_shader_parameter("detail_lod", 1.6 if split else 1.35)
+	material = landscape_material
 	scenery = load(SCENERY[(world + 1) / 2])
 	var source := Rect2(Vector2.ZERO, scenery.get_size())
 	if world > 0:
 		source.size.x *= 0.5
 		if world % 2 == 0: source.position.x = source.size.x
-	source = source.grow(-2.0)
-	if multiplayer_rendering():
+	# Inset the atlas at the coarsest sampled mip to avoid the next world bleeding in.
+	source = source.grow(-6.0)
+	if split:
 		# Draw just the rails and header/footer around the opaque lane art.
-		var rail: Color = SKY[world].darkened(0.54)
+		var rail := Color("112f4b")
 		var lane: Rect2 = views[0].get_rect()
 		draw_rect(Rect2(0, 0, canvas_size.x, lane.position.y), rail)
 		draw_rect(Rect2(0, lane.end.y, canvas_size.x, canvas_size.y - lane.end.y), rail)
 		draw_rect(Rect2(0, lane.position.y, lane.position.x, lane.size.y), rail)
+		# Crop adjacent windows from one panorama, instead of repeating the same
+		# tree or castle across every racer's lane. The separators stay opaque.
+		var panorama := landscape_crop(Vector2(canvas_size.x, lane.size.y), source, world)
 		for i in range(player_count):
 			lane = views[i].get_rect()
 			draw_rect(Rect2(lane.end.x, lane.position.y, 12, lane.size.y), rail)
-			draw_landscape(lane, source, world)
+			var slice := panorama
+			slice.position.x += panorama.size.x * lane.position.x / canvas_size.x
+			slice.size.x *= lane.size.x / canvas_size.x
+			draw_texture_rect_region(scenery, lane, slice, ATMOSPHERE[world])
 	else:
-		draw_landscape(Rect2(Vector2.ZERO, canvas_size), source, world)
+		var crop := landscape_crop(canvas_size, source, world)
+		draw_texture_rect_region(scenery, Rect2(Vector2.ZERO, canvas_size), crop, ATMOSPHERE[world])
 
-func draw_landscape(area: Rect2, source: Rect2, world: int) -> void:
-	var extent := area.size / maxf(area.size.x / source.size.x, area.size.y / source.size.y)
-	# Keep each world's focal point (balloon/castle/lantern) near the margins.
+func landscape_crop(area: Vector2, source: Rect2, world: int) -> Rect2:
+	var extent := area / maxf(area.x / source.size.x, area.y / source.size.y)
+	if area.x > area.y:
+		var align_y: float = [0.57, 0.44, 0.51, 0.57, 0.49][world]
+		return Rect2(source.position + (source.size - extent) * Vector2(0.5, align_y), extent)
 	var align_x: float = [0.48, 0.18, 0.84, 0.22, 0.5][world]
-	var origin := source.position + (source.size - extent) * Vector2(align_x, 0.51)
-	draw_texture_rect_region(scenery, area, Rect2(origin, extent))
+	extent *= 0.93
+	var origin := source.position + (source.size - extent) * Vector2(align_x, 0.15)
+	return Rect2(origin, extent)
 
 func move_drag(dx: float) -> void:
 	drag_target = clampf(drag_target + dx * CONTROL_GAINS[drag_sensitivity] / maxf(0.01, stages[0].scale.x), 24, Model.WIDTH - 24)

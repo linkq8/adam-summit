@@ -2,7 +2,6 @@ extends Node2D
 const Atlas = preload("res://scripts/atlas_batch.gd")
 const Batch = preload("res://scripts/canvas_batch.gd")
 const Wardrobe = preload("res://scripts/wardrobe.gd")
-const ICONS = preload("res://assets/ui/game-icons.svg")
 const Art = preload("res://scripts/game_art.gd")
 const ITEMS = Art.OBJECTS
 const Model = preload("res://scripts/race_model.gd")
@@ -18,7 +17,9 @@ class Tile:
 	var offset: Vector2
 	func register(width: float, art_id: int) -> void:
 		region_rect = Art.PLATFORM_REGIONS[art_id]
-		scale = Vector2.ONE * width / region_rect.size.x
+		# Keep a readable crack on narrow branches and cap wide start/finish slabs.
+		var thickness := clampf(width * 0.115, 10.0, 24.0)
+		scale = Vector2(width, thickness) / region_rect.size
 		offset = Vector2(-width * 0.5, -float(Art.LANDING_LIPS[art_id]) * scale.y)
 
 const CHIPS := [Color("97ca48"), Color("eafaff"), Color("71d5ff"), Color("eeb55a"), Color("3fcc9d")]
@@ -26,10 +27,11 @@ const DUST := [Color("fff3b0"), Color("ffffff"), Color("cefcff"), Color("ffecb8"
 var terrain_batch := Batch.new()
 var terrain_canvas: Node2D
 var geometry := Batch.new(true)
-var icon_batch := Atlas.new()
 var item_batch := Atlas.new()
 var trail_batch := Atlas.new()
 var reward_canvas: Node2D
+var reward_material := ShaderMaterial.new()
+var reward_focus := INF
 var reward_count := -1
 var animated := PackedInt32Array()
 var mark_batch := Batch.new(true)
@@ -37,7 +39,6 @@ var ink_batch := Batch.new()
 var ink_canvas: Node2D
 var fx_batch := Batch.new(true)
 var fx_items := Atlas.new()
-var power_texts: Array[Dictionary] = []
 var fx_seed := -2
 var fx_height := -1.0
 var fx_effect := -1.0
@@ -87,6 +88,10 @@ var ink_shapes: Array[Dictionary] = []
 func _ready() -> void:
 	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	reward_canvas = Node2D.new()
+	# An enemy crossing a pickup must remain legible, including in split screen.
+	reward_canvas.show_behind_parent = true
+	reward_material.shader = preload("res://scripts/reward_focus.gdshader")
+	reward_canvas.material = reward_material
 	reward_canvas.draw.connect(draw_rewards)
 	add_child(reward_canvas)
 	terrain_canvas = Node2D.new()
@@ -126,7 +131,8 @@ func _process(dt: float) -> void:
 	last_detail = game.low_detail
 	if reconfigure: configure_terrain()
 	var shown: Vector2 = game.visual_position(index)
-	var camera := camera_for(p, shown, game.visual_camera(index))
+	var tracked: float = game.visual_camera(index)
+	var camera := camera_for(p, shown, tracked)
 	render_camera = camera
 	terrain_canvas.position.y = -camera
 	marks.position.y = -camera
@@ -136,6 +142,12 @@ func _process(dt: float) -> void:
 	marks_signature = damage_signature
 	branches_signature = branch_signature
 	reward_canvas.position.y = -camera
+	# Follow the steady climb instead of pulsing stars on every bounce.
+	# Follow a fall too, so every collectible in magnet range stays clear.
+	var focus := clampf(tracked + 345.0, shown.y - 48.0, shown.y + 70.0)
+	if not model.endless and focus != reward_focus:
+		reward_focus = focus
+		reward_material.set_shader_parameter("focus_y", focus)
 	var prior_first := row_first
 	var prior_end := row_end
 	var terrain_dirty := update_tiles(camera, invalidate or damage_changed)
@@ -244,26 +256,26 @@ func draw_impact(age: float, camera: float) -> void:
 func burst(pos: Vector2) -> void:
 	if game.low_detail:
 		return
-	for n in range(5):
-		var a := TAU * n / 5
-		sparkles.append({"pos": pos, "vel": Vector2(cos(a) * 95, sin(a) * 95 - 54), "life": 0.42})
+	for n in range(3):
+		var a := TAU * n / 3
+		sparkles.append({"pos": pos, "vel": Vector2(cos(a) * 86, sin(a) * 86 - 54), "life": 0.28})
 
 func item_effect(kind: int) -> void:
 	effect_kind = kind
 	effect_time = 0.48 if not game.low_detail else 0.26
-
-func icon(kind: int, at: Vector2, size: float, tint: Color = Color.WHITE) -> void:
-	icon_batch.rect_region(Rect2(at - Vector2.ONE * size / 2, Vector2.ONE * size), Rect2(kind * 128, 0, 128, 128), ICONS, tint)
 
 func atlas_item(canvas: CanvasItem, cell: int, at: Vector2, size: float, alpha: float = 1.0) -> void:
 	var target = fx_items if canvas == screen_fx else item_batch
 	var dimensions := Art.object_size(cell, size)
 	target.rect_region(Rect2(at - dimensions * 0.5, dimensions), Art.OBJECT_REGIONS[cell], ITEMS, Color(1, 1, 1, alpha))
 
-func object_on_surface(kind: int, at: Vector2, size: float, width: float = -1.0) -> void:
+func object_on_surface(kind: int, at: Vector2, size: float) -> void:
 	var dimensions := Art.object_size(kind, size)
-	if width > 0: dimensions *= width / dimensions.x
 	item_batch.rect_region(Rect2(at - Vector2(dimensions.x * 0.5, dimensions.y), dimensions), Art.OBJECT_REGIONS[kind], ITEMS, Color.WHITE)
+
+static func mud_rect(x: float, y: float, radius: float) -> Rect2:
+	# Raise the crest above the grass lip. Neither dry end should look unsafe.
+	return Rect2(x - radius, y - 13.0, radius * 2.0, 14.0)
 
 func draws_panel_background() -> bool:
 	return game != null and game.tv and game.player_count > 1
@@ -299,9 +311,6 @@ func project_surface(player: Dictionary, best: Vector2, x: float, y: float, widt
 func star(at: Vector2, radius: float, tint: Color = Color("ffce4c")) -> void:
 	atlas_item(self, Art.STAR, at, radius * 2.0, tint.a)
 
-func flower(at: Vector2, tint: Color) -> void:
-	icon(1 if tint.g > 0.8 else 2, at, 32)
-
 func cloud(at: Vector2, s: float, alpha: float) -> void:
 	var c := Color(1, 1, 1, alpha)
 	geometry.circle(at, 17 * s, c)
@@ -319,16 +328,19 @@ func draw_rewards() -> void:
 	var model = configured_model
 	if model.endless: return
 	var p: Dictionary = model.players[index]
-	# World-space draw commands survive subpixel pans, unlike bobbing all
-	# the stars and rebuilding the flower circles in every viewport each tick.
+	# The cached reward batch stays in world space. Its material fades stars
+	# independently of pickups and hazards in the live layer.
 	for i in range(maxi(1, row_first), mini(row_end, model.course_steps)):
 		var row: Dictionary = model.platforms[i]
 		if row.has("branch_x") and not p.branch_collected.has(i):
-			badge(6, row.bonus_at, 36)
+			# Keep the bonus clear of the underside of the next platform.
+			var bonus: Vector2 = row.bonus_at
+			var next: Dictionary = model.platforms[i + 1]
+			if absf(bonus.x - next.x) < next.w * 0.5 + next.get("move_amplitude", 0.0) + 15:
+				bonus.y = maxf(bonus.y, minf(next.y + 26, row.branch_y - 14))
+			badge(6, bonus, 30)
 		if not row.moving and model.platform_exists(index, i) and not p.collected.has(i):
-			badge(16, model.star_position(i), 28)
-		if row.has("secret_id") and not p.secrets.has(row.secret_id):
-			badge(15, model.secret_position(row.secret_id), 50)
+			badge(16, model.star_position(i), 23)
 	trail_batch.submit(reward_canvas, TRAILS)
 	trail_batch.clear()
 
@@ -340,10 +352,7 @@ func draw_trail(i: int, row: Dictionary, player: Dictionary, y: float, time: flo
 		Model.Trail.BOOTS, Model.Trail.CROWN:
 			if player.trail_taken.has(i): return
 			var point := Vector2(x, y - 36 + wave * 3)
-			if not game.low_detail:
-				badge(12, point, 96 + wave * 7)
-				badge(12, point + Vector2(-28, -18), 24 + wave * 9)
-			badge(row.trail_kind - 1, point, 62)
+			badge(row.trail_kind - 1, point, 52)
 		Model.Trail.PUFF:
 			var px: float = model.puff_x(i, time)
 			badge(2, Vector2(px, y - 25 - absf(wave * 4)), 54)
@@ -363,13 +372,12 @@ func _draw() -> void:
 	# A course can change after this node's process callback (including a save
 	# restore or paused transition). Synchronize the visibility cache before draw.
 	if configured_model != game.model or configured_base != game.model.endless_base: _process(0.0)
-	geometry.clear(); icon_batch.clear(); item_batch.clear(); power_texts.clear()
+	geometry.clear(); item_batch.clear()
 	var model = game.model
 	var player: Dictionary = model.players[index]
 	var camera := render_camera
 	var time: float = model.elapsed
 	if not game.low_detail:
-		draw_ambience(model.world, time, camera)
 		draw_impact(time - impact_at, camera)
 	for i in animated:
 		if i < row_first: continue
@@ -377,6 +385,8 @@ func _draw() -> void:
 		var plat: Dictionary = model.platforms[i]
 		var y: float = plat.y - camera
 		if y < -140 or y > view_height + 90: continue
+		if plat.has("secret_id") and not player.secrets.has(plat.secret_id):
+			badge(15, model.secret_position(plat.secret_id) - Vector2(0, camera), 42)
 		if branches[i].visible and plat.get("shortcut", false):
 			draw_shortcut_marker(Vector2(plat.branch_x + (28 if plat.branch_x < Model.CENTER else -28), plat.branch_y - camera - 13))
 		if plat.has("trail_kind"):
@@ -395,17 +405,20 @@ func _draw() -> void:
 			# Match the visible patch exactly to the existing collision footprint;
 			# the untouched dry ends and independent safe branch remain visible.
 			var mud_radius: float = float(plat.get("mud_half_width", 88.0))
-			object_on_surface(Art.MUD, Vector2(x, y + 2), 40, mud_radius * 2)
+			item_batch.rect_region(mud_rect(x, y, mud_radius), Art.OBJECT_REGIONS[Art.MUD], ITEMS, Color.WHITE)
 		if plat.sticky:
-			object_on_surface(Art.STICKY_PUDDLE, Vector2(x, y + 2), 50)
+			object_on_surface(Art.STICKY_PUDDLE, Vector2(x, y - 1), 50)
 		if plat.moving:
-			geometry.line(Vector2(x - 13, y + 23), Vector2(x + 13, y + 23), Color("ffdf90"), 2)
-			geometry.line(Vector2(x - 13, y + 23), Vector2(x - 8, y + 19), Color("ffdf90"), 2)
-			geometry.line(Vector2(x + 13, y + 23), Vector2(x + 8, y + 19), Color("ffdf90"), 2)
+			geometry.line(Vector2(x - 13, y + 18), Vector2(x + 13, y + 18), Color("ffdf90"), 2)
+			geometry.line(Vector2(x - 13, y + 18), Vector2(x - 8, y + 14), Color("ffdf90"), 2)
+			geometry.line(Vector2(x + 13, y + 18), Vector2(x + 8, y + 14), Color("ffdf90"), 2)
 		if plat.checkpoint and i > 0 and i < model.course_steps:
 			object_on_surface(Art.CHECKPOINT, Vector2(x - w * 0.32, y), 38)
 		if plat.moving and not model.endless and not player.collected.has(i):
-			star(model.star_position(i) - Vector2(0, camera), 13)
+			var at: Vector2 = model.star_position(i)
+			var above := reward_focus - at.y
+			var alpha := smoothstep(-290.0, -160.0, above) * (1.0 - smoothstep(275.0, 455.0, above))
+			if alpha > 0.0: badge(16, at - Vector2(0, camera), 23, Color(1, 1, 1, alpha))
 		if plat.enemy:
 			var crab: bool = model.world in [3, 4]
 			var flip := not crab and cos(time * 1.6 + i) < 0
@@ -424,89 +437,66 @@ func _draw() -> void:
 			draw_finish(Vector2(x, y))
 	if landing != Vector2.INF:
 		var proximity := 1.0 - clampf((landing.y - player.p.y) / 330.0, 0.0, 1.0)
-		badge(14, landing - Vector2(0, camera + 13), 45 + 15 * proximity)
+		badge(14, landing - Vector2(0, camera + 10), 40 + 10 * proximity)
 	if model.surprise_mode:
 		for box_id in range(Model.BOX_STEPS.size()):
 			if player.boxes_taken.has(box_id): continue
 			var at: Vector2 = model.box_position(box_id) - Vector2(0, camera) + Vector2(0, sin(time * 2.1 + box_id) * 4)
 			if at.y < -45 or at.y > view_height + 45: continue
-			geometry.circle(at, 39, Color(0.31, 0.93, 0.89, 0.13))
-			atlas_item(self, 0, at, 76)
+			atlas_item(self, Art.BOX, at, 60)
 	for power in range(0 if model.endless else 3):
 		if player.powers_taken.has(power): continue
 		var at: Vector2 = model.power_position(power) - Vector2(0, camera)
 		if at.y < -40 or at.y > view_height + 40: continue
 		draw_power(at, power)
-		power_texts.append({"at": at + Vector2(-52, -32), "text": ["درع", "مغناطيس", "إنقاذ"][power]})
 	var center := hero.position - Vector2(0, 50)
 	if player.invisible <= 0:
 		if player.shield > 0:
-			badge(7, center, 132)
-			atlas_item(self, 1, center + Vector2(45, -37), 34)
+			badge(7, center, 126)
 		if player.bubble: draw_power(center + Vector2(48, 15), 2, 0.55)
 		if player.magnet > 0: draw_power(center + Vector2(-48, 15), 1, 0.55)
 		if player.boost_jumps > 0:
-			atlas_item(self, 4, center + Vector2(-47, 20), 43)
+			atlas_item(self, 4, center + Vector2(-44, -24), 36)
 		if player.pending_kind == "sticky" or player.hold_kind == "sticky":
 			atlas_item(self, 3, center + Vector2(0, 48), 45, 0.88)
 		elif player.hold_kind == "mud":
-			geometry.ellipse(center + Vector2(0, 48), 74, 16, Color(0.25, 0.16, 0.12, 0.72), true)
+			geometry.ellipse(center + Vector2(0, 48), 18, 8, Color(0.25, 0.16, 0.12, 0.72), true)
 		elif player.hold_kind == "hit":
 			geometry.arc(center + Vector2(0, 5), 69, -PI * 0.85, PI * 0.15, 24, Color("ef8a67"), 5, true)
-		if model.surprise_mode and player.inventory >= 0:
-			draw_item(center + Vector2(49, -12), int(player.inventory), 0.72)
 		if player.crown > 0:
 			badge(1, center + Vector2(0, -67), 42, Color(1, 1, 1, minf(player.crown * 2, 1)))
 		if player.boots > 0:
 			badge(0, center + Vector2(-40 * player.face, 31), 33, Color(1, 1, 1, minf(player.boots * 2, 1)))
 		if player.hold_kind == "puff" or player.hold_kind == "storm":
 			badge(2 if player.hold_kind == "puff" else 5, center - Vector2(0, 70), 46)
-		if not game.low_detail and player.hold <= 0 and (player.boots > 0 or player.v.y < -550):
+		if not game.low_detail and player.hold <= 0 and (player.boots > 0 or player.v.y < -model.jump_speed):
 			var direction: Vector2 = -player.v.normalized()
 			var color := Color("55ffdb") if player.boots > 0 else Color("fff9ce")
 			for k in range(3):
 				var phase := fposmod(time * 3.1 + k / 3.0, 1.0)
 				var trail_at := center + Vector2((k - 1) * 13, 34) + direction * (6 + phase * 52)
 				badge(12, trail_at, 32.0 - phase * 19.0, Color(color, 1.0 - phase))
-	# Ground trim at the beginning.
-	if not game.low_detail and terrain[0].visible and model.endless_base == 0:
-		for k in [0, 1, 5, 6]:
-			flower(Vector2(Model.CENTER + (k - 3) * 48, Model.START_Y - 32 - camera), Color("fff5ce") if k % 2 == 0 else Color("f5a1b4"))
 	if player.invulnerable > 0 and player.invisible <= 0:
 		var pos := hero.position
 		cloud(pos + Vector2(-27, 5), 0.85, 0.88)
 	for s in sparkles:
-		star(s.pos - Vector2(0, camera), maxf(2, s.life * 19), Color(1, 0.82, 0.3, s.life / 0.42))
+		star(s.pos - Vector2(0, camera), maxf(2, s.life * 19), Color(1, 0.82, 0.3, s.life / 0.28))
 
 	flush_decoration()
-	for text in power_texts:
-		draw_string(game.FONT, text.at, text.text, HORIZONTAL_ALIGNMENT_CENTER, 104, 25 if game.player_count >= 3 else 16, Color("fff9e7"))
 
 func flush_decoration() -> void:
-	geometry.submit(self); icon_batch.submit(self, ICONS); item_batch.submit(self, ITEMS)
+	geometry.submit(self); item_batch.submit(self, ITEMS)
 	trail_batch.submit(self, TRAILS)
 	trail_batch.clear()
-	geometry.clear(); icon_batch.clear(); item_batch.clear()
-
-func draw_ambience(world: int, time: float, camera: float) -> void:
-	for mote in range(4 if game.player_count >= 3 else 9):
-		var phase := time * 0.8 + mote * 2.4
-		var x := 31.0 + (mote % 4) * 19.0 + sin(phase) * 26.0
-		if mote % 2: x = Model.WIDTH - x
-		var y := fposmod(mote * 197.0 - camera * (0.12 + 0.045 * (mote % 3)) + time * (14 if world < 3 else -17), view_height + 80) - 40
-		badge(8 + world, Vector2(x, y), 18 + 7 * (mote % 3), Color(1, 1, 1, 0.65 + sin(phase) * 0.19))
+	geometry.clear(); item_batch.clear()
 
 func draw_spring_guide(at: Vector2, horizontal_delta: float) -> void:
 	var lean := clampf(horizontal_delta / 220.0, -1.0, 1.0)
-	for step in range(3):
-		var center := at + Vector2(lean * step * 9.0, -step * 19.0)
-		var color := Color(1.0, 0.82, 0.32, 0.84 - step * 0.18)
-		geometry.polyline(PackedVector2Array([center + Vector2(-8, 6), center, center + Vector2(8, 6)]), color, 3.0, true)
+	var side := Vector2(10, lean * 4)
+	geometry.polyline(PackedVector2Array([at - side + Vector2(0, 6), at, at + side + Vector2(0, 6)]), Color("ffcc39"), 4, true)
 
 func draw_shortcut_marker(at: Vector2) -> void:
-	for step in range(2):
-		var center := at + Vector2(0, -step * 12)
-		geometry.polyline(PackedVector2Array([center + Vector2(-9, 7), center, center + Vector2(9, 7)]), Color("ffd96e"), 3.5, true)
+	geometry.polyline(PackedVector2Array([at + Vector2(-9, 7), at, at + Vector2(9, 7)]), Color("ffd96e"), 4, true)
 
 static var shard := PackedVector2Array([Vector2(-7, -4), Vector2(5, -6), Vector2(8, 3), Vector2(-2, 7)])
 func crumble(at: Vector2, width: float) -> void:
@@ -531,28 +521,27 @@ func draw_platform_marks() -> void:
 	mark_batch.clear()
 	var model = game.model
 	for i in range(row_first, row_end):
-		if not terrain[i].visible: continue
 		var plat: Dictionary = model.platforms[i]
+		if branches[i].visible and plat.get("branch_fragile", false):
+			var at := Vector2(plat.branch_x, plat.branch_y)
+			mark_batch.polyline(PackedVector2Array([at + Vector2(-6, 0), at + Vector2(0, 5), at + Vector2(5, 2), at + Vector2(9, 7)]), Color("8e433c"), 2.5, true)
+		if not terrain[i].visible: continue
 		var remaining: int = model.remaining_jumps(index, i)
 		var y: float = plat.y
 		if remaining <= 0: continue
 		var x: float = model.platform_x(i)
 		# After its first contact the two-use floor switches to the one-use art.
 		if plat.durability == 2 and remaining == 1:
-			mark_batch.circle(Vector2(x, y + 7), 3, Color("ffdb58"))
+			mark_batch.circle(Vector2(x, y + 5), 2.5, Color("ffdb58"))
 		if bool(plat.get("drop_on_contact", false)):
 			var warning := Vector2(x, y - 22)
 			mark_batch.circle(warning - Vector2(0, 8), 15.0, Color("952a4e"))
 			mark_batch.polyline(PackedVector2Array([warning + Vector2(-10, -6), warning, warning + Vector2(10, -6)]), Color("fff1a6"), 4.0, true)
 			mark_batch.line(warning + Vector2(0, -18), warning + Vector2(0, -7), Color("fff1a6"), 3.0, true)
 		elif bool(plat.get("instant_break", false)):
-			for arrow in [-1, 1]:
-				var warning := Vector2(x + arrow * 17, y - 28)
-				mark_batch.polyline(PackedVector2Array([warning + Vector2(-5, -4), warning, warning + Vector2(5, -4)]), Color("fff1a6"), 3.0, true)
-		if game.model.branch_exists(index, i) and bool(plat.get("branch_fragile", false)):
-			var bx: float = float(plat.branch_x)
-			var by: float = plat.branch_y
-			mark_batch.polyline(PackedVector2Array([Vector2(bx - 10, by), Vector2(bx - 3, by + 7), Vector2(bx + 3, by + 2), Vector2(bx + 10, by + 12)]), Color("8e433c"), 3.0, true)
+			# Keep the warning attached to the thin ledge even before its star appears.
+			var warning := Vector2(x, y - 6)
+			mark_batch.polyline(PackedVector2Array([warning + Vector2(-7, -5), warning, warning + Vector2(7, -5)]), Color("a1322f"), 3.0, true)
 	for piece in debris:
 		var tint: Color = CHIPS[model.world]
 		var shape := Transform2D(piece.vel.x * (0.55 - piece.life) * 0.12, piece.pos)
@@ -639,9 +628,6 @@ func build_ink_shapes(seed: int) -> void:
 func draw_power(at: Vector2, kind: int, scale_factor: float = 1.0) -> void:
 	atlas_item(self, [Art.SHIELD, Art.MAGNET, Art.RESCUE][kind], at, 54 * scale_factor)
 
-func draw_item(at: Vector2, kind: int, scale_factor: float = 1.0) -> void:
-	atlas_item(self, kind + 1, at, 68 * scale_factor)
-
 func draw_finish(at: Vector2) -> void:
 	object_on_surface(Art.FINISH, at, 152)
 	if game.state == "finish" and not game.low_detail:
@@ -676,7 +662,7 @@ func configure_terrain() -> void:
 	animated.clear()
 	for i in range(model.platforms.size()):
 		var row: Dictionary = model.platforms[i]
-		if row.spring or row.mud or row.sticky or row.moving or row.checkpoint or row.enemy or row.orb or row.has("trail_kind") or row.get("shortcut", false) or i == model.course_steps:
+		if row.spring or row.mud or row.sticky or row.moving or row.checkpoint or row.enemy or row.orb or row.has("trail_kind") or row.has("secret_id") or row.get("shortcut", false) or i == model.course_steps:
 			animated.append(i)
 	ink_cache_seed = -1
 	fx_seed = -2

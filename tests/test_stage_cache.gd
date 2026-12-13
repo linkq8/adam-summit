@@ -13,6 +13,8 @@ func run():
 	game.set_physics_process(false)
 	await settle()
 	var stage = game.stages[0]
+	check(stage.reward_canvas.show_behind_parent, "Ordinary rewards never paint over hazards")
+	check(stage.reward_canvas.material != game.stages[1].reward_canvas.material, "Each racer has an independent pickup range")
 	var counts := {"terrain": 0, "marks": 0, "ink": 0, "flash": 0}
 	stage.terrain_canvas.draw.connect(func(): counts.terrain += 1)
 	stage.marks.draw.connect(func(): counts.marks += 1)
@@ -68,6 +70,15 @@ func run():
 		game.model.elapsed += 0.25
 		await settle()
 		check(counts.terrain > before, "Moving floors invalidate geometry even when the visible rows stay the same")
+	var other_focus: float = game.stages[1].reward_focus
+	p = game.model.players[0]
+	p.p.y -= 620; p.camera = p.p.y - 345
+	await settle()
+	check(absf(stage.reward_focus - p.p.y) < 1.0, "Reward focus follows the climb")
+	check(game.stages[1].reward_focus == other_focus, "Another racer's stars stay in place")
+	p.p.y += 330
+	await settle()
+	check(absf(stage.reward_focus - p.p.y) <= 50, "A fall reveals reachable stars below the camera")
 	game.queue_free(); await settle()
 	print("STAGE_CACHE_OK failures=", failures)
 	quit(1 if failures else 0)

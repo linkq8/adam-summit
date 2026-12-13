@@ -73,6 +73,11 @@ func run() -> void:
 	check(is_instance_valid(game.guide_panel) and game.guide_panel.size.y <= 36, "Phone guidance uses a compact overlay")
 	game.model.elapsed = 9.0; game._physics_process(0.11)
 	check(not game.guide_panel.visible, "Phone guidance clears the playfield after onboarding")
+	game.model.elapsed = 18.0; game._physics_process(0.11)
+	check(not game.guide_panel.visible, "Movement hints do not return during a climb")
+	game.model.players[0].shield = 2.0; game._physics_process(0.11)
+	check(game.guide_panel.visible and game.guide_label.text.contains("درع"), "Active bonuses still show their timer")
+	game.model.players[0].shield = 0.0
 	game.model.elapsed = 0.0
 	var preview_player: Dictionary = game.model.players[0].duplicate(true)
 	preview_player.p = Vector2(game.model.platform_x(0), game.model.platforms[0].y - 150.0)
